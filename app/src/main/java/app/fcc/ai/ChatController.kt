@@ -411,6 +411,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
         when (key) {
             "mode" -> (value as? String)?.takeIf { it in setOf("auto", "bypassPermissions", "acceptEdits") }?.let { prefs.edit().putString("mode", it).apply() }
             "mascot" -> prefs.edit().putBoolean("mascot", value == true).apply()
+            "theme" -> (value as? String)?.takeIf { it in setOf("auto", "dark", "light") }?.let { prefs.edit().putString("theme", it).apply() }
         }
         pushState()
     }
@@ -474,7 +475,8 @@ class ChatController(private val ctx: Context, private val host: Host) {
             "server" to mapOf("state" to FccServer.state.name, "port" to FccServer.port, "msg" to FccServer.lastError.take(160)),
             "gen" to mapOf("running" to turns.containsKey(c.id), "convId" to if (turns.containsKey(c.id)) c.id else ""),
             "notices" to notices,
-            "settings" to mapOf("mode" to (prefs.getString("mode", "auto") ?: "auto")),
+            "settings" to mapOf("mode" to (prefs.getString("mode", "auto") ?: "auto"), "theme" to (prefs.getString("theme", "auto") ?: "auto")),
+            "mascot" to prefs.getBoolean("mascot", true),
         )
     }
 

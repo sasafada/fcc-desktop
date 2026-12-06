@@ -10,7 +10,7 @@
   const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
 
   /* ---------- Utilidades ---------- */
-  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&', '<': '<', '>': '>', '"': '"', "'": ''' }[c]));
+  const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;').replace(/'/g, '&#39;');
   const ago = (ts) => {
     if (!ts) return '';
     const d = (Date.now() - ts) / 1000;
@@ -22,6 +22,7 @@
   };
   const sizeFmt = (n) => { if (n < 1024) return n + ' B'; if (n < 1048576) return (n / 1024).toFixed(1) + ' KB'; return (n / 1048576).toFixed(1) + ' MB'; };
   const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+  const SUGGESTIONS = [{ e: '⌘', t: 'Criar um projeto', p: 'Ajude-me a iniciar um novo projeto de software.' }, { e: '⌁', t: 'Corrigir um erro', p: 'Ajude-me a investigar e corrigir um erro no meu código.' }, { e: '✧', t: 'Explicar código', p: 'Explique este código passo a passo.' }];
 
   /* ---------- Toast ---------- */
   function toast(t, type = 'info') {
@@ -48,7 +49,8 @@
     if (o.focus) setTimeout(() => { const i = $(o.focus); if (i) { i.focus(); i.select && i.select(); } }, 120);
   }
   function closeSheet() { $('#sheet-backdrop').classList.remove('on'); }
-  $('#sheet-backdrop').addEventListener('click', e => { if (e.target.id === 'sheet-bg') closeSheet(); });
+  $('.sheet-close').addEventListener('click', closeSheet);
+  $('#sheet-backdrop').addEventListener('click', e => { if (e.target.id === 'sheet-backdrop') closeSheet(); });
 
   function promptSheet(title, value, okLabel, cb) {
     openSheet({
@@ -125,6 +127,8 @@
     $('#avatar').textContent = (nm[0] || 'U').toUpperCase();
     $('#belldot').classList.toggle('on', S.notices.some(n => !n.read));
     document.body.classList.toggle('no-mascot', !S.mascot);
+    renderRecent();
+    applyTheme();
     const b = S.busy, bo = $('#busy-overlay');
     bo.hidden = !b;
     if (b) {
@@ -146,6 +150,8 @@
     if (view === 'plugins') renderPlugins();
     if (view === 'about') renderAbout();
   }
+  function renderRecent() { const list = $('#recent-list'); if (!list) return; list.textContent = ''; (S.convs || []).slice(0, 8).forEach(conv => { const b = el('button', 'recent-item', '<span class="recent-dot">◌</span><span class="recent-label">' + esc(conv.name || 'Conversa') + '</span>'); b.type = 'button'; b.addEventListener('click', () => { N.post({ a: 'openConv', id: conv.id }); go('chat'); closeSidebar(); }); list.appendChild(b); }); if (!(S.convs || []).length) list.appendChild(el('p', 'recent-empty', 'Suas conversas aparecerão aqui.')); }
+  function applyTheme() { const mode = (S.settings || {}).theme || 'auto'; document.documentElement.dataset.theme = mode === 'light' ? 'light' : 'dark'; document.documentElement.dataset.themeMode = mode; const input = $('#theme-' + (mode === 'auto' ? 'auto' : mode)); if (input) input.checked = true; }
   function renderChatHeader() {
     $('#chat-title').textContent = S.conv.name || 'Conversa';
     const f = $('#chat-folder'); f.textContent = folderText() + (syncText() ? ' · ' + syncText() : '');
@@ -444,9 +450,11 @@
     $('#srv-sub').textContent = S.server.state === 'READY' ? 'Funcionando em segundo plano neste aparelho' : (S.server.msg || 'Aguarde alguns instantes');
     $('#srv-dot').className = 'ri ' + (k === 'ok' ? 'c-prov' : k === 'bad' ? 'c-login' : 'c-folder');
     $('#theme-dark').checked = (S.settings.theme || 'dark') === 'dark';
-    $('#theme-light').checked = (S.settings.theme || 'dark') === 'light';
+    $('#theme-light').checked = (S.settings.theme || 'auto') === 'light';
+    $('#theme-auto').checked = (S.settings.theme || 'auto') === 'auto';
   }
   $('#theme-dark').addEventListener('change', e => { if (e.target.checked) N.post({ a: 'setting', key: 'theme', value: 'dark' }); });
+  $('#theme-auto').addEventListener('change', e => { if (e.target.checked) N.post({ a: 'setting', key: 'theme', value: 'auto' }); });
   $('#theme-light').addEventListener('change', e => { if (e.target.checked) N.post({ a: 'setting', key: 'theme', value: 'light' }); });
   $('#sw-mascot').addEventListener('change', e => N.post({ a: 'setting', key: 'mascot', value: e.target.checked }));
 
@@ -600,7 +608,6 @@
   };
 
   /* ---------- Inicialização ---------- */
-  paintIcons(document);
   buildSugg($('#sugg-home')); buildSugg($('#sugg-empty'));
   go('chat');
   renderPending();
