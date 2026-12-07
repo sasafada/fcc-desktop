@@ -1128,3 +1128,38 @@ body { background: var(--bg-primary); }
     --brand-accent:var(--color-brand-accent-light-mode);
   }
 }
+
+
+/* Navigation fix: render exactly one view at a time. */
+.view { display:none !important; flex:1 1 auto; min-width:0; min-height:0; }
+.view.active { display:flex !important; flex-direction:column; }
+#v-chat.active { display:flex !important; }
+#v-convs.active, #v-projects.active, #v-skills.active, #v-plugins.active,
+#v-settings.active, #v-about.active { display:block !important; }
+.main { display:flex; flex:1 1 auto; flex-direction:column; min-width:0; min-height:0; overflow:hidden; }
+#v-chat { height:100%; min-height:0; }
+#v-chat .chat-view { flex:1 1 auto; min-height:0; width:100%; overflow-y:auto; overscroll-behavior:contain; }
+#v-chat .empty-state { min-height:100%; box-sizing:border-box; }
+#v-chat .messages { min-height:0; }
+#v-chat .composer { flex:0 0 auto; }
+.sidebar-nav { display:flex; flex:1; flex-direction:column; min-height:0; overflow-y:auto; }
+.sidebar-section { padding:18px 16px; }
+.sidebar-section-title { margin:0 0 12px; color:var(--text-tertiary); font-size:11px; font-weight:750; letter-spacing:.12em; }
+.sidebar-footer { margin-top:auto; padding:16px; }
+.sidebar-user { width:100%; }
+.sidebar-user .user-avatar { flex:0 0 42px; }
+.recent-list { display:flex; flex-direction:column; gap:3px; }
+.recent-item { min-height:46px; }
+#sidebar { padding-top:env(safe-area-inset-top); padding-bottom:env(safe-area-inset-bottom); }
+#sidebar-overlay { z-index:var(--z-modal-backdrop); }
+#sidebar { z-index:calc(var(--z-modal-backdrop) + 1); }
+#v-chat .empty-state:not(.hidden) { opacity:1; visibility:visible; }
+#v-chat .empty-state.hidden { display:none; }
+#v-chat .chat-view { padding-bottom:18px; }
+#v-chat .composer { position:relative; left:auto; right:auto; bottom:auto; width:auto; margin:0 14px calc(12px + env(safe-area-inset-bottom)); }
+#v-chat .composer-box { width:100%; }
+@media (max-width:480px) {
+  .sidebar { width:min(340px,88vw); max-width:88vw; }
+  #v-chat .chat-view { padding:12px 14px 16px; }
+  #v-chat .composer { margin-left:12px; margin-right:12px; }
+}

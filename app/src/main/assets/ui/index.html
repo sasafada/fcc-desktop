@@ -15,19 +15,19 @@
   <aside id="sidebar" class="sidebar" aria-label="Menu lateral">
     <div class="sidebar-header"><div class="sidebar-brand"><div class="brand-icon">✦</div><span class="brand-name">FCC AI</span></div><button class="btn-icon" type="button" aria-label="Fechar menu" onclick="document.getElementById('sidebar-toggle').click()">×</button></div>
     <nav class="sidebar-nav">
-      <section class="sidebar-section"><h3 class="sidebar-section-title">Workspace</h3>
-        <button class="sidebar-item" data-act="newChat" type="button"><span class="sidebar-item-icon">＋</span><span>Nova conversa</span></button>
-        <button class="sidebar-item" data-act="projects" type="button"><span class="sidebar-item-icon">▣</span><span>Projetos e arquivos</span></button>
+      <section class="sidebar-section">
+        <h3 class="sidebar-section-title">CONVERSAS RECENTES</h3>
+        <div id="recent-list" class="recent-list"></div>
+      </section>
+      <div class="sidebar-divider"></div>
+      <section class="sidebar-section">
+        <h3 class="sidebar-section-title">FERRAMENTAS</h3>
         <button class="sidebar-item" data-act="skills" type="button"><span class="sidebar-item-icon">✧</span><span>Skills</span></button>
         <button class="sidebar-item" data-act="plugins" type="button"><span class="sidebar-item-icon">⌘</span><span>Plugins</span></button>
       </section>
       <div class="sidebar-divider"></div>
-      <section class="sidebar-section"><h3 class="sidebar-section-title">Conversas recentes</h3><div id="recent-list" class="recent-list"></div></section>
-      <div class="sidebar-divider"></div>
       <section class="sidebar-footer">
-        <button class="sidebar-item" data-act="about" type="button"><span class="sidebar-item-icon">ⓘ</span><span>Sobre o FCC</span></button>
         <button class="sidebar-item sidebar-user" id="user-btn" data-act="personalize" type="button"><span class="user-avatar" id="avatar">U</span><span>Conta e configurações</span><span>›</span></button>
-        <button class="sidebar-item sidebar-item-danger" data-act="exit" type="button"><span class="sidebar-item-icon">↪</span><span>Sair</span></button>
       </section>
     </nav>
   </aside>

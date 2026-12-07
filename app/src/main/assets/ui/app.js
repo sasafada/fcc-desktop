@@ -479,7 +479,12 @@
       case 'about': go('about'); break;
     }
   }
-  document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-act]'); if (b) act(b.dataset.act); });
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('[data-act]');
+    if (!b) return;
+    if (sidebar.contains(b)) closeSidebar();
+    act(b.dataset.act);
+  });
   $('#avatar').addEventListener('click', () => act('profile'));
   $('#bell').addEventListener('click', showNotices);
   function showNotices() {
@@ -517,9 +522,6 @@
   }
   $('#sidebar-toggle').addEventListener('click', toggleSidebar);
   sidebarOverlay.addEventListener('click', closeSidebar);
-  $$('.sidebar-item').forEach(btn => {
-    btn.addEventListener('click', () => { if (btn.dataset.act) act(btn.dataset.act); closeSidebar(); });
-  });
 
   /* ---------- User Menu ---------- */
   const userMenu = $('#user-menu');
@@ -559,9 +561,6 @@
     if (name !== 'chat') closeSidebar();
     const v = $('#v-' + name); if (v && name !== 'chat') v.scrollTop = 0;
   }
-  $$('.sidebar-item[data-act]').forEach(btn => {
-    btn.addEventListener('click', () => { if (btn.dataset.act) { if (btn.dataset.act.startsWith('go-')) go(btn.dataset.act.slice(3)); else act(btn.dataset.act); } });
-  });
 
   /* ---------- API chamada pelo Android ---------- */
   window.FCC = {
