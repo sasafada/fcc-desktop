@@ -257,7 +257,7 @@
   /* ---------- Vídeo ---------- */
   function videoSheet() {
     const box = el('div', '', '<label class="fl" for="vd-t">Sobre o que é o vídeo?</label><textarea id="vd-t" class="field" rows="3" placeholder="Ex.: numa cidade onde todos são fiéis, um rapaz descobre um segredo. Quanto mais detalhes, melhor"></textarea><label class="fl">Estilo</label><div class="seg" id="vd-s"></div><label class="fl">Formato</label><div class="seg" id="vd-f"></div><label class="fl">Duração</label><div class="seg" id="vd-d"></div><label class="fl">Voz</label><div class="seg" id="vd-v"></div>');
-    const pick = { f: 0, d: 2, v: 0, s: 0 }, F = [['Vertical', 'vertical (1080x1920)'], ['Quadrado', 'quadrado (1080x1080)'], ['Horizontal', 'horizontal (1920x1080)']], D = [['10 s', 10], ['20 s', 20], ['40 s', 40], ['60 s', 60]], V = [['Com vozes', ', com narração e falas'], ['Só música', ', sem vozes, só com música e textos']], ST = [['Desenho animado', 'em desenho animado com personagens, cenários e história'], ['Textos e gráficos', 'com textos animados e gráficos']];
+    const pick = { f: 0, d: 2, v: 0, s: 0 }, F = [['Vertical', 'vertical (1080x1920)'], ['Quadrado', 'quadrado (1080x1080)'], ['Horizontal', 'horizontal (1920x1080)']], D = [['10 s', 10], ['20 s', 20], ['40 s', 40], ['60 s', 60]], V = [['Com vozes', ', com narração e falas'], ['Só música', ', sem vozes, só com música e textos']], ST = [['Desenho 3D', 'em desenho animado 3D com personagens, cenários e história com virada no final'], ['Desenho 2D', "em desenho animado 2D (style: '2d') com personagens, cenários e história"], ['Textos', 'com textos animados e gráficos']];
     const seg = (sel, list, key) => { const g = $(sel, box); list.forEach((x, i) => { const b = el('button', i === pick[key] ? 'on' : '', x[0]); b.type = 'button'; b.addEventListener('click', () => { pick[key] = i; $$('button', g).forEach((q, k) => q.classList.toggle('on', k === i)); }); g.appendChild(b); }); };
     seg('#vd-s', ST, 's'); seg('#vd-f', F, 'f'); seg('#vd-d', D, 'd'); seg('#vd-v', V, 'v');
     openSheet({ title: 'Criar vídeo MP4', node: box, focus: '#vd-t', actions: [{ label: 'Criar vídeo', kind: 'primary', icon: 'film', keep: true, onClick: () => {
@@ -334,6 +334,7 @@
       const wrap = el('div', 'code');
       const head = el('div', 'code-head', '<span>' + esc(lang || 'código') + '</span><button class="copy" type="button">' + ic('copy') + 'Copiar</button>');
       pre.parentNode.insertBefore(wrap, pre); wrap.appendChild(head); wrap.appendChild(pre);
+      const md0 = code.textContent; if (lang === 'skill' || (/^(md|markdown|yaml)?$/.test(lang) && /^---\s*\nname:[\s\S]*?\ndescription:[\s\S]*?\n---/.test(md0))) { const b = el('button', 'btn primary block add-sk', ic('puzzle') + 'Adicionar habilidade'); b.type = 'button'; b.addEventListener('click', () => { packWait(); N.post({ a: 'packText', text: md0 }); }); wrap.appendChild(b); }
     });
     return d;
   }
@@ -513,6 +514,7 @@
     const ta = $('#input');
     const text = String(textOverride != null ? textOverride : ta.value).trim();
     if (!text && !pending.length) return;
+    if (!auto && !pending.length && addText(text)) { if (textOverride == null) { ta.value = ''; autosize(); } return; }
     draft = { text, files: pending.slice() };
     if (view !== 'chat') go('chat');
     N.post({ a: 'send', text, files: pending });
@@ -664,17 +666,25 @@
     ['Como conseguir uma chave de API?', 'Abra Conectar provedor, escolha um serviço e toque em “Onde pegar a chave”. Alguns têm plano gratuito com limite de uso. A chave fica guardada só no seu celular.'],
     ['Qual a diferença entre Chat e Code?', 'Chat é para conversar, pesquisar e criar vídeos. Code cria sites, jogos e arquivos na pasta que você escolher. Cada um tem o próprio modelo.'],
     ['Como fazer um site ou jogo bom?', 'Em Code, toque em + e escolha Criar site ou Criar jogo. Descreva com detalhes. O app abre e testa o resultado sozinho, e pede a correção se achar erro. Depois peça mudanças, como “deixe mais difícil” ou “troque para tons de verde”. Um modelo de IA mais forte dá resultados bem melhores.'],
+    ['Como adicionar habilidades e plugins?', 'Abra Habilidades e plugins e toque em Adicionar. Vale link do GitHub, arquivo .skill ou .zip, comando /plugin install ou o texto pronto. Também dá para mandar qualquer um deles no chat, ou pedir “crie uma habilidade para…” e tocar no botão que aparece.'],
     ['Como colocar meu site na internet?', 'Toque em Compartilhar no cartão do site para receber o arquivo. Sites de uma página viram um único .html, que serviços de hospedagem aceitam. Para vários arquivos, vem um .zip.'],
     ['Como fazer um vídeo bom?', 'Conte a história com detalhes: quem são os personagens, onde acontece, qual é o problema e como termina. Depois peça ajustes, como “deixe o final mais engraçado”.'],
     ['O vídeo saiu sem voz', 'Instale a voz em português: no Android, procure por “conversão de texto em voz” nas configurações e baixe Português (Brasil). Depois peça o vídeo de novo.'],
     ['Onde ficam meus vídeos e arquivos?', 'Em Projetos e arquivos. Nos vídeos, toque em “Salvar na galeria” para guardar em Filmes/FCC. Desinstalar o app apaga o que estiver só na pasta interna.']];
+  function renderDonate() {
+    const box = $('#donate-body'); box.textContent = ''; let val = 10;
+    box.appendChild(el('div', 'd-hero', '<svg viewBox="0 0 48 48" aria-hidden="true"><use href="#bothead"/></svg><h3>Ajude o FCC AI a continuar</h3><p>Este app é feito de forma independente. Qualquer valor ajuda a trazer novidades e correções.</p>'));
+    const c = el('div', 'card pix', '<label class="fl">Escolha o valor</label><div class="vals"></div><div class="d-outro" hidden><input id="d-valor" class="field" inputmode="decimal" placeholder="Quanto? Ex.: 15,00" aria-label="Valor em reais" autocomplete="off"></div>'), vals = $('.vals', c), outro = $('.d-outro', c), inp = $('#d-valor', c);
+    const draw = () => { vals.textContent = ''; [[5, 'R$ 5'], [10, 'R$ 10'], [20, 'R$ 20'], [50, 'R$ 50'], [100, 'R$ 100'], [0, 'Outro']].forEach(([v, t]) => { const x = el('button', v === val ? 'on' : '', t); x.type = 'button'; x.setAttribute('aria-pressed', v === val); x.addEventListener('click', () => { val = v; draw(); if (!v) inp.focus(); }); vals.appendChild(x); }); outro.hidden = val !== 0; }; draw();
+    const go1 = el('button', 'btn primary block', ic('copy') + 'Copiar código Pix'); go1.type = 'button'; go1.addEventListener('click', () => {
+      let v = val; if (!v && inp.value.trim()) { v = Math.round(parseFloat(inp.value.replace(/[^\d,.]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')) * 100) / 100; if (!(v > 0) || v > 100000) { toast('Digite um valor válido.'); inp.focus(); return; } }
+      N.post({ a: 'copy', text: pixCode(v) }); toast('Código copiado. Agora é só colar no banco.'); mate.set('love', 1600);
+    }); c.appendChild(go1);
+    const k = el('button', 'btn block', 'Copiar só a chave Pix'); k.type = 'button'; k.addEventListener('click', () => { N.post({ a: 'copy', text: APP.pixChave }); toast('Chave copiada.'); }); c.appendChild(k); box.appendChild(c);
+    box.appendChild(el('ol', 'd-passos', '<li>Toque em <b>Copiar código Pix</b>.</li><li>Abra o app do seu banco e escolha <b>Pix copia e cola</b>.</li><li>Cole, confira o nome e confirme. Obrigado!</li>'));
+  }
   function renderHelp() {
     const box = $('#help-body'); box.textContent = '';
-    if (APP.pixChave) {
-      let val = 10; box.appendChild(el('h3', '', 'Apoie o projeto')); const c = el('div', 'card pix', '<p>Este app é feito de forma independente. Se ele te ajuda, contribua com qualquer valor para ele continuar recebendo melhorias.</p>'), seg = el('div', 'seg'), btns = el('div', 'btns');
-      const draw = () => { seg.textContent = ''; [[5, 'R$ 5'], [10, 'R$ 10'], [20, 'R$ 20'], [0, 'Outro']].forEach(([v, t]) => { const b = el('button', v === val ? 'on' : '', t); b.type = 'button'; b.addEventListener('click', () => { val = v; draw(); }); seg.appendChild(b); }); }; draw();
-      const b1 = el('button', 'btn primary', ic('copy') + 'Copiar código Pix'); b1.type = 'button'; b1.addEventListener('click', () => { N.post({ a: 'copy', text: pixCode(val) }); toast('Código copiado. Cole em “Pix copia e cola” no seu banco.'); mate.set('love', 1600); }); btns.appendChild(b1); c.append(seg, btns); box.appendChild(c);
-    }
     box.appendChild(el('h3', '', 'Dúvidas')); const q = el('div', 'card faq'); FAQ.forEach(([t, x]) => q.appendChild(el('details', '', '<summary>' + esc(t) + '</summary><p>' + esc(x) + '</p>'))); box.appendChild(q);
     box.appendChild(el('h3', '', 'Algo deu errado?')); const s = el('div', 'card'), row = (i, t, d, fn) => { const b = el('button', 'row', ic(i) + '<span class="rt"><b>' + t + '</b><small>' + d + '</small></span>'); b.type = 'button'; b.addEventListener('click', fn); s.appendChild(b); };
     row('copy', 'Copiar dados do problema', 'Versão, modelo e estado. Não inclui conversas nem chaves', () => { N.post({ a: 'copy', text: 'FCC AI v' + S.version + '\nChat: ' + (picked('chat') || '-') + '\nCode: ' + (picked('code') || '-') + '\nAssistente: ' + S.server.state + (S.server.msg ? ' (' + S.server.msg + ')' : '') + '\n' + ((/Android [^;)]+|Chrome\/\d+/g[Symbol.match](navigator.userAgent) || []).join(' · ')) }); toast('Copiado. Cole na mensagem para o suporte.'); });
@@ -683,28 +693,54 @@
   /* ---------- Habilidades ---------- */
   let skills = null; const SK = { 'criar-site': ['globe', 'Sites bonitos', 'Temas, ícones, ilustrações, sacola de pedidos e WhatsApp'], 'criar-jogo': ['game', 'Jogos 2D e 3D', 'Motor com toque, som, personagens, fases e recorde'], 'criar-video': ['film', 'Vídeos e desenhos animados', 'Personagens, cenários, vozes, legendas e efeitos'] };
   function renderSkills() {
-    const box = $('#skills-body'); box.textContent = ''; box.appendChild(el('p', 'lead', 'Habilidades são instruções especiais. A IA usa a certa sozinha quando o pedido combina com ela.')); if (!skills) return;
-    const card = (list) => { const c = el('div', 'card'); list.forEach(k => { const d = SK[k.name] || ['puzzle', k.name, k.desc], row = el('div', 'row skill', ic(d[0]) + '<button class="rt" type="button"><b>' + esc(d[1]) + '</b><small>' + esc(d[2]) + '</small></button>'), sw = el('input', 'sw'); sw.type = 'checkbox'; sw.checked = k.on; sw.setAttribute('aria-label', 'Usar ' + d[1]); sw.addEventListener('change', () => N.post({ a: 'skillToggle', name: k.name, on: sw.checked })); $('.rt', row).addEventListener('click', () => { if (k.own) skillSheet(k); else { sw.checked = !sw.checked; sw.dispatchEvent(new Event('change')); } }); row.appendChild(sw); c.appendChild(row); }); return c; };
-    box.append(el('h3', '', 'Do app'), card(skills.filter(k => !k.own))); const own = skills.filter(k => k.own); box.appendChild(el('h3', '', 'Suas')); if (own.length) box.appendChild(card(own)); else box.appendChild(el('p', 'lead', 'Você ainda não adicionou nenhuma. Ensine do seu jeito, por exemplo como escrever as legendas da sua loja, ou instale uma pronta.'));
-    const b = el('div', 'btns'), add = (t, i, cls, fn) => { const x = el('button', 'btn ' + cls, ic(i) + t); x.type = 'button'; x.addEventListener('click', fn); b.appendChild(x); }; add('Criar habilidade', 'plus', 'primary', () => skillSheet(null)); add('Instalar do GitHub', 'down2', '', installSheet); box.appendChild(b);
+    const box = $('#skills-body'); box.textContent = ''; const ad = el('button', 'btn primary block', ic('plus') + 'Adicionar habilidade ou plugin'); ad.type = 'button'; ad.addEventListener('click', addSheet); box.append(ad, el('p', 'lead', 'A IA usa a habilidade certa sozinha quando o pedido combina com ela. Você também pode mandar o arquivo ou o link no chat.')); if (!skills) return;
+    const card = (list) => { const c = el('div', 'card'); list.forEach(k => { const d = SK[k.name] || [k.plugin ? 'plug' : 'puzzle', k.name, k.desc || (k.plugin ? 'Plugin' : 'Habilidade')], row = el('div', 'row skill', ic(d[0]) + '<button class="rt" type="button"><b>' + esc(d[1]) + '</b><small>' + esc(d[2]) + '</small></button>'), sw = el('input', 'sw'); sw.type = 'checkbox'; sw.checked = k.on; sw.setAttribute('aria-label', 'Usar ' + d[1]); sw.addEventListener('change', () => N.post({ a: 'skillToggle', name: (k.plugin ? 'plugin:' : '') + k.name, on: sw.checked })); $('.rt', row).addEventListener('click', () => { if (k.plugin) plugSheet(k); else if (k.own) skillSheet(k); else { sw.checked = !sw.checked; sw.dispatchEvent(new Event('change')); } }); row.appendChild(sw); c.appendChild(row); }); return c; };
+    box.append(el('h3', '', 'Do app'), card(skills.filter(k => !k.own))); const own = skills.filter(k => k.own && !k.plugin), pl = skills.filter(k => k.plugin); if (own.length) box.append(el('h3', '', 'Suas habilidades'), card(own)); if (pl.length) box.append(el('h3', '', 'Plugins'), card(pl));
   }
   function skillSheet(k) {
     const box = el('div', '', '<label class="fl" for="sk-n">Nome</label><input id="sk-n" class="field" maxlength="48" placeholder="Ex.: legendas da loja" autocomplete="off"><label class="fl" for="sk-d">Quando usar</label><textarea id="sk-d" class="field" rows="2" placeholder="Ex.: quando eu pedir legenda para Instagram"></textarea><label class="fl" for="sk-t">O que a IA deve fazer</label><textarea id="sk-t" class="field" rows="8" placeholder="Ex.: escreva até 3 linhas, com humor leve, e termine com uma pergunta. Nunca use mais de 2 emojis."></textarea>'); if (k) { $('#sk-n', box).value = k.name; $('#sk-d', box).value = k.desc; $('#sk-t', box).value = k.text; }
-    openSheet({ title: k ? 'Editar habilidade' : 'Nova habilidade', node: box, actions: [{ label: 'Salvar', kind: 'primary', keep: true, onClick: () => N.post({ a: 'skillSave', old: k ? k.name : '', name: $('#sk-n').value.trim(), desc: $('#sk-d').value.trim(), text: $('#sk-t').value.trim() }) }, k ? { label: 'Excluir', kind: 'danger', icon: 'trash', keep: true, onClick: () => confirmSheet('Excluir habilidade?', 'A IA deixa de usar “' + k.name + '”.', 'Excluir', () => N.post({ a: 'skillDelete', name: k.name })) } : null].filter(Boolean) });
+    const ed = k && !k.fresh; openSheet({ title: ed ? 'Editar habilidade' : 'Nova habilidade', node: box, actions: [{ label: 'Salvar', kind: 'primary', keep: true, onClick: () => N.post({ a: 'skillSave', old: ed ? k.name : '', name: $('#sk-n').value.trim(), desc: $('#sk-d').value.trim(), text: $('#sk-t').value.trim() }) }, ed ? { label: 'Excluir', kind: 'danger', icon: 'trash', keep: true, onClick: () => confirmSheet('Excluir habilidade?', 'A IA deixa de usar “' + k.name + '”.', 'Excluir', () => N.post({ a: 'skillDelete', name: k.name })) } : null].filter(Boolean) });
   }
-  function installSheet(url) {
-    const box = el('div', '', '<p>Cole o endereço de um projeto ou pasta com habilidades (arquivo SKILL.md). Instale só de quem você confia: ela passa a orientar a IA.</p><input id="sk-u" class="field" type="url" placeholder="github.com/dono/projeto" autocomplete="off" style="margin-top:12px"><button id="sk-ex" class="btn" type="button" style="margin-top:10px">Ver habilidades da Anthropic</button>'); if (typeof url === 'string') $('#sk-u', box).value = url;
-    $('#sk-ex', box).addEventListener('click', () => { $('#sk-u').value = 'https://github.com/anthropics/skills/tree/main/skills'; go2(); }); const go2 = () => { const u = $('#sk-u').value.trim(); if (!u) { toast('Cole o endereço primeiro.'); return; } const b = $('#sheet-actions .btn'); b.disabled = true; b.textContent = 'Baixando…'; N.post({ a: 'skillInstall', url: u }); };
-    openSheet({ title: 'Instalar do GitHub', node: box, focus: '#sk-u', actions: [{ label: 'Instalar', kind: 'primary', icon: 'down2', keep: true, onClick: go2 }] });
+  function plugSheet(k) {
+    const tags = l => '<div class="tags">' + l.map(x => '<span>' + esc(x) + '</span>').join('') + '</div>';
+    openSheet({ title: k.name, html: '<p>' + esc(k.desc) + '</p>' + (k.commands.length ? '<label class="fl">Comandos para usar no chat</label>' + tags(k.commands.map(c => '/' + k.name + ':' + c)) : '') + (k.skills.length ? '<label class="fl">Habilidades</label>' + tags(k.skills) : '') + (k.agents ? '<p class="fine">Inclui ' + k.agents + (k.agents === 1 ? ' agente.' : ' agentes.') + '</p>' : '') + (k.auto ? '<p class="fine">Este plugin roda programas ou conexões próprias.</p>' : ''), actions: [{ label: 'Excluir plugin', kind: 'danger', icon: 'trash', keep: true, onClick: () => confirmSheet('Excluir plugin?', 'A IA deixa de usar “' + k.name + '”.', 'Excluir', () => N.post({ a: 'skillDelete', name: 'plugin:' + k.name })) }] });
   }
-  function pickSkill(d) {
-    const box = el('div', 'mlist'); d.many.forEach(x => { const b = el('button', 'row', '<span class="rt"><b>' + esc(x.name) + '</b><small>' + esc(String(x.desc).slice(0, 110)) + '</small></span>' + ic('down2', 'dim')); b.type = 'button'; b.addEventListener('click', () => { closeSheet(); toast('Instalando ' + x.name + '…'); N.post({ a: 'skillInstall', url: d.url, pick: x.path }); }); box.appendChild(b); }); openSheet({ title: 'Escolha a habilidade', node: box });
+  function addSheet() {
+    const box = el('div', '', '<label class="fl" for="pk-t" style="margin-top:0">Cole um link, um comando ou o texto da habilidade</label><textarea id="pk-t" class="field" rows="3" placeholder="github.com/dono/projeto" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea><label class="fl">Ou escolha de outro jeito</label><div class="mlist"></div>'), l = $('.mlist', box);
+    const row = (i, t, d, fn) => { const b = el('button', 'row', ic(i) + '<span class="rt"><b>' + t + '</b><small>' + d + '</small></span>' + ic('next', 'dim')); b.type = 'button'; b.addEventListener('click', fn); l.appendChild(b); };
+    row('file', 'Escolher arquivo', '.skill, .zip ou SKILL.md', () => N.post({ a: 'packFile' })); row('puzzle', 'Habilidades da Anthropic', 'Documentos, design e mais', () => packLink('https://github.com/anthropics/skills')); row('plug', 'Plugins do Claude Code', 'Catálogo oficial', () => packLink('https://github.com/anthropics/claude-plugins-official')); row('edit', 'Escrever a minha', 'Ensine a IA do seu jeito', () => skillSheet(null));
+    openSheet({ title: 'Adicionar', node: box, actions: [{ label: 'Continuar', kind: 'primary', keep: true, onClick: () => { const t = $('#pk-t').value.trim(); if (!t) { toast('Cole algo primeiro ou escolha uma opção.'); return; } if (!addText(t, true)) { closeSheet(); skillSheet({ name: '', desc: '', text: t, fresh: true }); } } }] });
   }
+  function packWait(t) { openSheet({ title: t || 'Procurando', html: '<p class="wait"><i class="spin"></i> Lendo o pacote…</p>' }); packOn = true; }
+  let packOn = false; const packLink = t => { packWait('Baixando'); N.post({ a: 'packLink', text: t }); };
+  const GH = /(?:https?:\/\/)?(?:www\.)?github\.com\/[\w.-]+\/[\w.-]+\S*|https:\/\/\S+\.(?:skill|zip|plugin|md)\b/i;
+  /* reconhece link, comando de instalação ou SKILL.md colado; direct = veio da tela Adicionar */
+  function addText(t, direct) {
+    t = t.trim(); if (/^\/plugins?$/i.test(t)) { go('skills'); return true; }
+    if (/^---\s*\n[\s\S]*?\n---/.test(t) && /^name:/m.test(t) && /^description:/m.test(t)) { packWait(); N.post({ a: 'packText', text: t }); return true; }
+    if (/^\/plugin\s+(install|marketplace\s+add)\s+\S/i.test(t) || /^(npx\s+(-y\s+)?)?(skills|plugins)(@\S+)?\s+add\s+\S/i.test(t)) { packLink(t); return true; }
+    const m = GH.exec(t); if (!m) { if (direct && /^[\w.-]+\/[\w.-]+$/.test(t)) { packLink(t); return true; } return false; }
+    const only = t === m[0]; if (direct || (only && /skill|plugin/i.test(t)) || (t.length < 240 && /\b(instal\w*|adicion\w*|coloc\w*|bot[ae]r?|add)\b/i.test(t) && /skill|plugin|habilidade/i.test(t))) { packLink(/^https?:/i.test(m[0]) ? m[0] : 'https://' + m[0]); return true; } return false;
+  }
+  function packSheet(d) {
+    const its = d.items, sel = new Set(), slug = x => String(x).toLowerCase(); let w = d.want ? its.filter(i => slug(i.name) === slug(d.want)) : []; if (its.length === 1) w = its; w.forEach(i => sel.add(i.key)); if (d.want && !w.length) toast('Não achei “' + d.want + '”. Veja o que há neste catálogo.');
+    const one = w.length === 1 ? w[0] : null, box = el('div', 'packs'), list = el('div', 'mlist'), act1 = () => { const b = $('#sheet-actions .btn'); if (b) { b.disabled = !sel.size; b.innerHTML = ic('plus') + (sel.size > 1 ? 'Adicionar ' + sel.size : 'Adicionar'); } };
+    if (one) box.appendChild(el('div', '', '<p><b>' + (one.plugin ? 'Plugin' : 'Habilidade') + '</b></p><p style="margin-top:6px">' + esc(one.desc || 'Sem descrição.') + '</p>' + (one.have ? '<p class="fine">Você já tem. Adicionar de novo atualiza para esta versão.</p>' : '')));
+    else {
+      const q = el('label', 'find', ic('search', 'dim') + '<input type="search" placeholder="Buscar" autocomplete="off">'), draw = () => { const s = $('input', q).value.trim().toLowerCase(); list.textContent = ''; const f = its.filter(i => !s || (i.name + ' ' + i.desc).toLowerCase().includes(s)); f.slice(0, 80).forEach(i => { const r = el('label', 'row', '<span class="rt"><b>' + esc(i.name) + '</b><small>' + (i.have ? 'Já adicionada. ' : '') + esc(i.desc) + '</small></span><input type="checkbox" class="cbx">'), c = $('input', r); c.checked = sel.has(i.key); c.addEventListener('change', () => { c.checked ? sel.add(i.key) : sel.delete(i.key); act1(); }); list.appendChild(r); }); if (!f.length) list.appendChild(el('p', 'tip', 'Nada encontrado.')); else if (f.length > 80) list.appendChild(el('p', 'tip', 'Mostrando 80 de ' + f.length + '. Use a busca.')); };
+      $('input', q).addEventListener('input', draw); if (its.length > 6) box.appendChild(q); box.appendChild(list); draw();
+    }
+    box.appendChild(el('p', 'fine', 'Adicione só o que vem de quem você confia: isso passa a orientar a IA.'));
+    openSheet({ title: one ? one.name : 'Escolha o que adicionar', node: box, actions: [{ label: 'Adicionar', kind: 'primary', keep: true, onClick: () => packGo([...sel], '') }] }); act1(); packOn = false;
+  }
+  function packGo(keys, mode) { packWait('Adicionando'); N.post({ a: 'packInstall', keys, mode }); }
+  function askPack(d) { packOn = false; openSheet({ title: 'Este plugin faz mais', html: '<p><b>' + esc(d.ask.join(', ')) + '</b> traz ' + esc(d.parts.join(' e ')) + '. Isso pode mexer nos seus arquivos ou na internet sem a IA pedir.</p><p style="margin-top:10px">Se não conhece quem fez, adicione só as instruções.</p>', actions: [{ label: 'Só as instruções', kind: 'primary', keep: true, onClick: () => packGo(d.keys, 'safe') }, { label: 'Adicionar tudo', keep: true, onClick: () => packGo(d.keys, 'all') }] }); }
 
   function aboutSheet() {
     openSheet({ title: 'Sobre o app', html: '<p><b>FCC AI</b> é um projeto autoral e independente de <b>' + esc(APP.autor || 'sasafada') + '</b>.</p><p style="margin-top:10px">O robô, o visual, as telas e o estúdio de vídeo com seus personagens foram criados para este app.</p><p class="fine">© 2026 ' + esc(APP.autor || 'sasafada') + '. Motor de conexão com as IAs: <span class="lnk" data-href="https://github.com/Alishahryar1/free-claude-code">Free Claude Code</span>, © 2026 Ali Khokhar, modificado, sob <span class="lnk" data-href="https://www.gnu.org/licenses/agpl-3.0.html">AGPL-3.0</span>, sem garantia. <span class="lnk" data-href="https://github.com/sasafada/fcc-desktop">Código-fonte</span>.</p>', actions: [{ label: 'Fechar' }] });
   }
 
+  $('#doar').hidden = !APP.pixChave;
   $('#sw-mascot').addEventListener('change', e => { S.mascot = e.target.checked; N.post({ a: 'setting', key: 'mascot', value: S.mascot }); renderChrome(); });
   $('#mode-chip').addEventListener('click', () => modelSheet());
   $('#chat-folder').addEventListener('click', () => { if (!S.conv.folder || S.conv.folder.kind === 'none') askFolder(); else go('projects'); });
@@ -725,6 +761,8 @@
       case 'help': go('help'); break;
       case 'about': aboutSheet(); break;
       case 'skills': go('skills'); break;
+      case 'addPack': go('skills'); addSheet(); break;
+      case 'donate': go('donate'); break;
       case 'providers': connectSheet(); break;
       case 'modelChat': modelSheet('chat'); break; case 'modelCode': modelSheet('code'); break;
       case 'panel': N.post({ a: 'admin' }); break;
@@ -781,6 +819,7 @@
     if (name === 'projects') { renderProject(); lsDir(fs.path); }
     if (name === 'settings') renderSettings();
     if (name === 'help') renderHelp();
+    if (name === 'donate') renderDonate();
     if (name === 'skills') { renderSkills(); N.post({ a: 'skills' }); }
     closeSidebar();
     const v = $('#v-' + name + ' .scroll'); if (v && name !== 'chat') v.scrollTop = 0;
@@ -813,7 +852,10 @@
       if (draft) { $('#input').value = draft.text; autosize(); pending = draft.files || []; renderPending(); }
       askFolder();
     },
-    attached(files) { (files || []).forEach(f => pending.push(f)); renderPending(); },
+    attached(files) {
+      (files || []).forEach(f => pending.push(f)); renderPending(); const p = (files || []).find(f => f.pack); if (!p) return; const conv = S.conv.id;
+      openSheet({ title: 'Adicionar ao app?', html: '<p><b>' + esc(p.name) + '</b> parece ser uma habilidade ou um plugin.</p>', actions: [{ label: 'Adicionar ao app', kind: 'primary', icon: 'puzzle', keep: true, onClick: () => { pending = pending.filter(x => x !== p); renderPending(); packWait(); N.post({ a: 'packPath', conv, path: p.path }); } }, { label: 'Só anexar na conversa' }] });
+    },
     ls(path, data) { if (path !== fs.path) return; fs.loading = false; fs.error = data.error || ''; fs.entries = data.entries || []; renderFs(); },
     cat(path, data) {
       const name = path.split('/').pop();
@@ -824,7 +866,10 @@
     models(d) { catBusy = false; if (d.error) catErr = d.error; else { cat = d; catErr = ''; if (d.default) S.model = d.default; } if (drawModels) drawModels(); renderChrome(); },
     keySaved(name, err) { if (err) { toast(err); const b = $('#sheet-actions .btn'); if (b && $('#k-input')) { b.disabled = false; b.textContent = 'Salvar chave'; } } else { toast(name + ' conectado'); catBusy = true; modelSheet(sheetKind); } },
     skills(list) { skills = list; if (view === 'skills') renderSkills(); },
-    skillDone(d) { if (d.error) { toast(d.error); const b = $('#sk-u') && $('#sheet-actions .btn'); if (b) { b.disabled = false; b.innerHTML = ic('down2') + 'Instalar'; } } else if (d.many && d.many.length) pickSkill(d); else { closeSheet(); toast(d.installed ? 'Habilidade “' + d.installed + '” instalada' : 'Habilidade salva'); } },
+skillDone(d) { if (d.error) toast(d.error); else { closeSheet(); toast('Habilidade salva'); } },
+    packLoading() { packWait(); },
+    pack(d) { if (!packOn || !$('#sheet-backdrop').classList.contains('on')) { packOn = false; return; } if (d.error) { packOn = false; closeSheet(); toast(d.error); } else packSheet(d); },
+    packDone(d) { if (d.ask) return askPack(d); packOn = false; closeSheet(); if (d.error) { toast(d.error); return; } toast(d.done.length > 1 ? d.done.length + ' itens adicionados' : '“' + d.done[0] + '” pronto para usar'); mate.set('joy', 1400); },
     /* errs: lista de problemas (vazia = tudo certo) ou null = não deu para testar */
     appTested(conv, path, errs, auto) {
       checks[conv + path] = errs ? { errs } : {}; if (conv !== S.conv.id) return; redrawApp(path);
@@ -840,6 +885,7 @@
       if ($('#sheet-backdrop').classList.contains('on')) { closeSheet(); return true; }
       if (S.busy) return true;
       if (sidebarOpen) { closeSidebar(); return true; }
+      if (view === 'donate') { go('settings'); return true; }
       if (view !== 'chat') { go('chat'); return true; }
       return false;
     },

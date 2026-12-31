@@ -20,7 +20,7 @@
   function direct(sp) {
     if (sp.auto === false || !Array.isArray(sp.scenes)) return; const L = x => (Array.isArray(x) ? x : x ? [x] : []), id = x => self.Toon ? self.Toon.key(x) : String(x), REACT = { angry: ['scared', 'shiver'], love: ['shy', 'idle'], cry: ['worried', 'idle'], sad: ['worried', 'idle'], joy: ['joy', 'clap'], happy: ['happy', 'yes'], scared: ['worried', 'idle'], surprised: ['confused', 'shrug'], smug: ['angry', 'cross'], confused: ['confused', 'think'] }, LIVE = ['think', 'yes', 'point', 'shrug', 'wave', 'hips']; let same = 0, prev = '';
     sp.scenes.forEach((s, i) => {
-      if (!s || typeof s !== 'object' || !(s.actors || s.lines || s.set)) return; const lines = L(s.lines || s.dialogue).map(l => (typeof l === 'string' ? { text: l } : l)).filter(Boolean); if (s.actors) s.actors = L(s.actors).map(a => (typeof a === 'string' ? { who: a } : a)).filter(Boolean); const A = s.actors || [], set = String(s.set || ''); same = set === prev ? same + 1 : 0; prev = set;
+      if (!s || typeof s !== 'object' || s.insert || s.objeto || !(s.actors || s.lines || s.set)) return; const lines = L(s.lines || s.dialogue).map(l => (typeof l === 'string' ? { text: l } : l)).filter(Boolean); if (s.actors) s.actors = L(s.actors).map(a => (typeof a === 'string' ? { who: a } : a)).filter(Boolean); const A = s.actors || [], set = String(s.set || ''); same = set === prev ? same + 1 : 0; prev = set;
       const hot = lines.find(l => /angry|raiva|surpris|scared|medo/.test(String(l.emotion || ''))) || A.find(a => /angry|raiva|surpris|scared|medo/.test(String(a.emotion || '')));
       if (s.camera === undefined) { if (hot) s.camera = { zoom: [1.12, 1.42], focus: lines.length ? 'speaker' : hot.who, shake: .6 }; else if (lines.length && (same || i % 2)) s.camera = { zoom: same % 2 ? [1.36, 1.24] : [1.12, 1.3], focus: 'speaker' }; else s.camera = { zoom: i % 3 === 1 ? [1.18, 1] : [1, 1.14] }; }
       A.forEach((a, k) => { if (a.do || a.from != null || a.to != null || a.steps || a.timeline || a.pose) return; const speaks = lines.some(l => id(l.who || '') === id(a.who || '')), other = lines.find(l => id(l.who || '') !== id(a.who || '') && l.emotion);
@@ -42,7 +42,7 @@
     if (!o.scenes.length) return; let t = 0;
     let vi = 0;
     o.scenes.forEach(s => {
-      const list = speechOf(s); s.speech = []; if (list.length) { let at = .2; list.forEach(q => { const v = voice[vi++] || null, dur = v ? v.length / SR : Math.max(.9, q.text.length / 14.5), words = q.text.split(/\s+/).filter(Boolean); s.speech.push({ ...q, voice: v, start: at, dur, words, len: words.reduce((a, x) => a + x.length + 1, 0) }); at += dur + .16; }); s.voice = s.speech.some(q => q.voice); s.dur = Math.max(s.dur, at + .3); s.captions = spec.captions !== false; }
+      const list = speechOf(s); s.speech = []; if (list.length) { let at = .2; list.forEach(q => { const v = voice[vi++] || null, dur = v ? v.length / SR : Math.max(.9, q.text.length / 14.5), words = q.text.split(/\s+/).filter(Boolean); s.speech.push({ ...q, voice: v, start: at, dur, words, len: words.reduce((a, x) => a + x.length + 1, 0) }); at += dur + .16; }); s.voice = s.speech.some(q => q.voice); s.dur = Math.max(s.dur, at + (s.d3 ? .08 : .3)); s.captions = spec.captions !== false; }
       s.start = t; t += s.dur;
     });
     if (t > MAX) { const z = MAX / t; o.scenes.forEach(s => { s.start *= z; s.dur *= z; }); t = MAX; }
@@ -50,7 +50,8 @@
   }
 
   /* falas da cena: narrador primeiro, depois os personagens */
-  const speechOf = s => [s.say ? { who: '', text: s.say, pitch: 1, rate: 1 } : null, ...(s.toon ? s.toon.lines.map(l => { const a = s.toon.actors.find(x => x.id === self.Toon.key(l.who)); return { who: a ? l.who : '', text: l.text, emotion: l.emotion, action: l.action, pitch: a ? a.A.pitch : 1, rate: a ? a.A.rate : 1 }; }) : [])].filter(Boolean);
+  const clean = x => String(x).replace(/\*+/g, ''), speechOf = s => s._sp || (s._sp = speech0(s).map(q => ({ ...q, raw: String(q.text).split(/\s+/).filter(Boolean), text: clean(q.text) })).filter(q => q.text.trim()));
+  const speech0 = s => [s.say ? { who: '', text: s.say, pitch: 1, rate: 1 } : null, ...(s.toon ? s.toon.lines.map(l => { const a = s.toon.actors.find(x => x.id === self.Toon.key(l.who)); return { who: a ? l.who : '', text: l.text, emotion: l.emotion, action: l.action, pitch: a ? a.A.pitch : 1, rate: a ? a.A.rate : 1 }; }) : [])].filter(Boolean);
 
   function helpers(c, o, imgs) {
     const v = { w: o.w, h: o.h, dur: o.dur, t: 0, p: 0, img: imgs, clamp, lerp, ease: EASE };
@@ -116,7 +117,7 @@
     const talk = S.some(s => s.voice);
     S.forEach((s, i) => {
       (s.speech || []).forEach(q => { if (q.voice) { mix(a, q.voice, s.start + q.start, 1); mix(vox, q.voice, s.start + q.start, 1); } });
-      if (s.toon && spec.sfx !== false) s.toon.actors.forEach(x => x.steps.forEach(q => { const t = s.start + q.at; if (q.act === 'fall') voiceNote(a, [t + .4, 0, 1, .5, 'boom']); else if (q.act === 'hug' || q.act === 'kneel' || q.em === 'love') voiceNote(a, [t + .1, 0, .8, .22, 'ding']); else if (q.em === 'surprised' || q.act === 'jump') voiceNote(a, [t, 0, .1, .3, 'pop']); else if (q.act === 'run') voiceNote(a, [t, 0, .7, .3, 'whoosh']); }));
+      if (s.toon && s.toon.insert && spec.sfx !== false) { voiceNote(a, [s.start + .1, 0, .4, .4, 'whoosh']); voiceNote(a, [s.start + .5, 0, .8, .4, 'boom']); } if (s.toon && spec.sfx !== false) s.toon.actors.forEach(x => x.steps.forEach(q => { const t = s.start + q.at; if (q.act === 'fall') voiceNote(a, [t + .4, 0, 1, .5, 'boom']); else if (q.act === 'hug' || q.act === 'kneel' || q.em === 'love') voiceNote(a, [t + .1, 0, .8, .22, 'ding']); else if (q.em === 'surprised' || q.act === 'jump') voiceNote(a, [t, 0, .1, .3, 'pop']); else if (q.act === 'run') voiceNote(a, [t, 0, .7, .3, 'whoosh']); }));
       const clips = [s.bg && s.bg.src && K.isClip(s.bg.src) ? s.bg : null, ...s.items.filter(x => x.type === 'clip')].filter(Boolean); if (s.audio !== false) clips.forEach(c => { if (c.audio === false || c.mute || !inp.audio[c.src]) return; s.loud = true; if (!c.speed || +c.speed === 1) mix(a, inp.audio[c.src], s.start + (c.at || 0), clamp(c.volume == null ? .9 : +c.volume || 0, 0, 1.5), +c.from || 0, s.dur - (c.at || 0)); });
       if (spec.sfx !== false && s.sfx !== false) {
         if (i && s.trDur) voiceNote(a, [Math.max(0, s.start - .12), 0, s.trDur + .25, s.tr === 'fade' ? .1 : .3, 'whoosh']);

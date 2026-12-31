@@ -77,7 +77,7 @@
     set(j, 'run', { pct: 0 });
     const bad = (err, scene) => { if (running !== r) return; finish(() => set(j, 'err', { err, scene: !!scene })); if (scene && j.auto) { j.auto = false; H.autofix(j.conv, err); } };
     try {
-      if (!base) { const [m, w, font] = await Promise.all([get('vendor/mp4-muxer.js', 'text'), Promise.all([get('video-toon.js', 'text'), get('video-kit.js', 'text'), get('video-worker.js', 'text')]).then(x => x.join('\n;')), get('fonts/figtree.woff2', 'arrayBuffer')]); base = { src: m + '\n;' + w + '\n;', font }; }
+      if (!base) { const [m, w, font] = await Promise.all([get('vendor/mp4-muxer.js', 'text'), Promise.all([get('../skills/criar-jogo/three.min.js', 'text'), get('video-toon.js', 'text'), get('video-3d.js', 'text'), get('video-kit.js', 'text'), get('video-worker.js', 'text')]).then(x => x.join('\n;')), get('fonts/figtree.woff2', 'arrayBuffer')]); base = { src: m + '\n;' + w + '\n;', font }; }
       if (running !== r) return;
       const off = base.src.split('\n').length;
       r.u = URL.createObjectURL(new Blob([base.src, '(function(){\n', j.code, '\n})();\n;__start();'], { type: 'text/javascript' }));

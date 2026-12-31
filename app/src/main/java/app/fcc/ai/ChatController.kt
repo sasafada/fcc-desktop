@@ -19,6 +19,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
         fun js(code: String)
         fun pickFolder(convId: String)
         fun pickAttachment()
+        fun pickPack()
         fun openAdmin(view: String = "")
         fun openUrl(url: String)
         fun copy(text: String)
@@ -133,12 +134,16 @@ class ChatController(private val ctx: Context, private val host: Host) {
                 val err = try { Skills.save(ctx, m["old"] as? String ?: "", m["name"] as? String ?: "", m["desc"] as? String ?: "", m["text"] as? String ?: "") } catch (e: Exception) { "Não consegui salvar: ${e.message}" }
                 host.js("FCC.skillDone(${MiniJson.stringify(mapOf("error" to err))})"); pushSkills()
             }
-            "skillInstall" -> modelPool.execute {
-                val r: Map<String, Any?> = try {
-                    val (name, many) = Skills.install(ctx, m["url"] as? String ?: "", m["pick"] as? String ?: "")
-                    mapOf("installed" to name, "url" to m["url"], "many" to many.map { mapOf("path" to it.path, "name" to it.name, "desc" to it.desc) })
-                } catch (e: Exception) { mapOf("error" to if (e is java.net.UnknownHostException) "Sem internet no momento." else (e.message ?: "Não consegui baixar.")) }
-                host.js("FCC.skillDone(${MiniJson.stringify(r)})"); pushSkills()
+            "packFile" -> host.pickPack()
+            "packLink" -> pack { Packs.fromLink(ctx, m["text"] as? String ?: "") }
+            "packText" -> pack { Packs.fromText(ctx, m["text"] as? String ?: ""); "" }
+            "packPath" -> { val f = workspaceFile(m["conv"] as? String ?: "", m["path"] as? String ?: ""); pack { Packs.fromFile(ctx, f?.name ?: "") { f?.inputStream() }; "" } }
+            "packInstall" -> modelPool.execute {
+                val keys = (m["keys"] as? List<*>).orEmpty().filterIsInstance<String>()
+                val r: Map<String, Any?> = try { mapOf("done" to Packs.install(ctx, keys, m["mode"] as? String ?: "")) }
+                    catch (e: Packs.NeedsChoice) { mapOf("ask" to e.names, "parts" to e.parts, "keys" to keys) }
+                    catch (e: Exception) { mapOf("error" to packError(e)) }
+                host.js("FCC.packDone(${MiniJson.stringify(r)})"); pushSkills()
             }
             "pickFolder" -> host.pickFolder(store.active().id)
             "useInternal" -> useInternal(store.active())
@@ -273,6 +278,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
                     past.any { it.label == "jogo" }, past.any { it.label == "site" }).joinToString("") { Skills.guide(ctx, it) }
                 Skills.sync(ctx)
                 // Chat: instrução curta e poucas ferramentas = resposta mais rápida e nada é alterado nos arquivos
+                inner += Skills.pluginArgs(ctx)
                 inner += if (chat) listOf("--permission-mode", "default", "--tools", "Read,WebSearch,WebFetch,Skill", "--strict-mcp-config",
                     "--allowedTools", "WebSearch,WebFetch,Skill", "--system-prompt", Prompts.chat(level) + guide)
                 else listOf("--permission-mode", mode, "--allowedTools", "Skill", "--append-system-prompt", Prompts.code(level) + guide)
@@ -469,6 +475,28 @@ class ChatController(private val ctx: Context, private val host: Host) {
     }
 
     // ------------------------------------------------------------------ habilidades, sites e jogos
+    private fun packError(e: Exception) = when (e) {
+        is java.net.UnknownHostException, is java.net.ConnectException -> "Sem internet no momento."
+        is java.net.SocketTimeoutException -> "A internet demorou demais. Tente de novo."
+        is java.util.zip.ZipException -> "O arquivo está corrompido ou não é um .zip."
+        else -> e.message ?: "Não consegui abrir."
+    }
+
+    /** Lê o pacote e manda para a interface a lista do que dá para adicionar. */
+    private fun pack(load: () -> String) = modelPool.execute {
+        val r: Map<String, Any?> = try { val want = load(); mapOf("items" to Packs.found(ctx), "want" to want) } catch (e: Exception) { mapOf("error" to packError(e)) }
+        host.js("FCC.pack(${MiniJson.stringify(r)})")
+    }
+
+    fun onPack(uri: Uri) {
+        host.js("FCC.packLoading()")
+        pack {
+            var name = "pacote.zip"
+            ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { q -> if (q.moveToFirst()) name = q.getString(0) ?: name }
+            Packs.fromFile(ctx, name) { ctx.contentResolver.openInputStream(uri) }; ""
+        }
+    }
+
     private fun pushSkills() {
         val l = try { Skills.list(ctx) } catch (e: Exception) { toast("Não consegui ler as habilidades: ${e.message}"); return }
         host.js("FCC.skills(${MiniJson.stringify(l)})")
@@ -537,7 +565,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
                         val buf = ByteArray(1 shl 16); var total = 0L
                         while (true) { val r = i.read(buf); if (r < 0) break; total += r; if (total > 200L * 1024 * 1024) throw java.io.IOException("Arquivo maior que 200 MB"); o.write(buf, 0, r) }
                     } } ?: throw java.io.IOException("Não foi possível abrir o arquivo")
-                    out.add(mapOf("name" to target.name, "path" to "anexos/${target.name}"))
+                    out.add(mapOf("name" to target.name, "path" to "anexos/${target.name}", "pack" to Packs.looksLike(target)))
                 } catch (e: Exception) { ui.post { toast("Anexo não adicionado: ${e.message}") } }
             }
             if (out.isNotEmpty()) ui.post { host.js("FCC.attached(${MiniJson.stringify(out)})") }

@@ -16,10 +16,13 @@ object Prompts {
         "Antes de terminar, releia o pedido item por item e corrija o que faltou. Não invente fatos, números ou fontes: pesquise ou diga que não sabe." +
         (if (level == "max") " Para pedidos difíceis, compare ao menos duas abordagens, escolha a melhor e procure erros na sua própria solução antes de entregar." else "")
 
+    private const val SKILL = " Se a pessoa pedir para criar ou guardar uma habilidade (skill), escreva o SKILL.md completo na resposta, dentro de um bloco de código marcado como skill " +
+        "(quatro crases e a palavra skill), começando com o cabeçalho --- name: nome-curto, description: quando usar --- e depois instruções claras com exemplos. O aplicativo mostra o botão de adicionar."
+
     fun code(level: String): String =
         "O usuário está em um aplicativo Android de chat. Os arquivos do projeto ficam na pasta de trabalho atual (/workspace). " +
         "Responda em português do Brasil, de forma clara e direta, e não mencione detalhes internos do ambiente Linux. " +
-        "O aplicativo sabe gerar vídeos MP4 (desenho animado com personagens e falas, textos animados e edição de vídeos anexados) a partir de um roteiro escrito na resposta." + method(level) +
+        "O aplicativo sabe gerar vídeos MP4 (desenho animado com personagens e falas, textos animados e edição de vídeos anexados) a partir de um roteiro escrito na resposta." + SKILL + method(level) +
         (if (level == "low") "" else " Em tarefas com várias partes, divida em etapas e siga até o fim. Leia os arquivos antes de alterá-los. " +
             "Depois de escrever código, rode ou teste o que for possível, leia o erro e corrija a causa até funcionar; só diga que funciona se você testou. " +
             "Em telas, sites e jogos, planeje antes o conceito e as partes, escreva tudo de uma vez e depois releia o arquivo inteiro como um revisor exigente: corrija o que estiver genérico, vazio ou quebrado. " +
@@ -30,7 +33,7 @@ object Prompts {
         "Responda em português do Brasil, a menos que a pessoa escreva em outro idioma. Seja natural, claro e direto: a tela é pequena. " +
         "Você pode pesquisar na internet quando precisar de informação atual e ler os arquivos que a pessoa anexar (pasta anexos/). " +
         "Nesta conversa você não cria nem altera arquivos do projeto e não roda comandos; se pedirem isso, sugira tocar em Code no topo da tela. " +
-        "O aplicativo sabe gerar vídeos MP4 (desenho animado com personagens e falas, textos animados e edição de vídeos anexados) a partir de um roteiro escrito na resposta." + method(level)
+        "O aplicativo sabe gerar vídeos MP4 (desenho animado com personagens e falas, textos animados e edição de vídeos anexados) a partir de um roteiro escrito na resposta." + SKILL + method(level)
 
     private val VIDEO_RX = Regex("v[ií]deo|\\bmp4\\b|\\bclipe|anima[çc]|\\breels?\\b|\\bshorts?\\b|tik ?tok|\\bstories?\\b|\\bvinheta|\\bdesenho|cartoon|historinha|\\bcurta\\b", RegexOption.IGNORE_CASE)
 

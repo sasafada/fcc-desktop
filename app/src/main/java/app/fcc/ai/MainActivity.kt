@@ -61,6 +61,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         private const val REQ_TREE = 41
         private const val REQ_FILE = 42
         private const val REQ_SAVE = 43
+        private const val REQ_PACK = 44
         private const val UI_URL = "https://appassets.androidplatform.net/assets/ui/index.html"
         private val TEXT_TYPES = mapOf("html" to "text/html", "htm" to "text/html", "css" to "text/css", "js" to "text/javascript", "mjs" to "text/javascript", "json" to "application/json", "svg" to "image/svg+xml", "txt" to "text/plain")
         private const val UI_HOST = "appassets.androidplatform.net"
@@ -319,6 +320,12 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         catch (_: Exception) { Toast.makeText(this, "Este aparelho não tem seletor de arquivos.", Toast.LENGTH_LONG).show() }
     }
 
+    override fun pickPack() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+        try { startActivityForResult(i, REQ_PACK) }
+        catch (_: Exception) { Toast.makeText(this, "Este aparelho não tem seletor de arquivos.", Toast.LENGTH_LONG).show() }
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -333,6 +340,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
                     ui.post { if (err != null) Toast.makeText(this, "Não foi possível salvar: $err", Toast.LENGTH_LONG).show() else if (share) shareVideo(u, contentResolver.getType(u) ?: "video/mp4") else Toast.makeText(this, "Arquivo salvo", Toast.LENGTH_LONG).show() }
                 }.start()
             }
+            REQ_PACK -> data.data?.let { controller.onPack(it) }
             REQ_FILE -> {
                 val uris = ArrayList<Uri>()
                 data.data?.let { uris.add(it) }
