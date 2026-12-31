@@ -1,0 +1,4 @@
+Componentes de terceiros usados nas habilidades do app
+- three.js r149: licenca MIT, (c) 2010-2023 autores do Three.js. https://github.com/mrdoob/three.js/blob/dev/LICENSE
+- Icones Lucide: licenca ISC, (c) Lucide Icons and Contributors (parte derivada do Feather, MIT, (c) Cole Bemis). https://lucide.dev/license
+- Fontes Fraunces, Bricolage Grotesque, Space Grotesk, Syne, Manrope, Baloo 2 e Playfair Display: SIL Open Font License 1.1, (c) seus autores. https://openfontlicense.org

@@ -62,6 +62,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         private const val REQ_FILE = 42
         private const val REQ_SAVE = 43
         private const val UI_URL = "https://appassets.androidplatform.net/assets/ui/index.html"
+        private val TEXT_TYPES = mapOf("html" to "text/html", "htm" to "text/html", "css" to "text/css", "js" to "text/javascript", "mjs" to "text/javascript", "json" to "application/json", "svg" to "image/svg+xml", "txt" to "text/plain")
         private const val UI_HOST = "appassets.androidplatform.net"
     }
 
@@ -85,6 +86,12 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
     private var ttsReady: Boolean? = null
     private val ttsQueue = ArrayList<() -> Unit>()
     private var adminOk = false
+
+    // sites e jogos criados pela IA (WebView separado, sem a ponte do app)
+    private var obraOverlay: LinearLayout? = null
+    private var obraWeb: WebView? = null
+    private var obraAt = "" to ""
+    private val fiscal: String by lazy { assets.open("obra/teste.js").bufferedReader().use { it.readText() } }
     private val popups = mutableListOf<WebView>()
     private var lastExternalUrl = ""
     private var lastExternalAt = 0L
@@ -112,11 +119,11 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
 
     override fun onResume() {
         super.onResume()
-        adminWeb?.onResume()
+        adminWeb?.onResume(); obraWeb?.onResume()
         controller.onForeground()
     }
 
-    override fun onPause() { adminWeb?.onPause(); super.onPause() }
+    override fun onPause() { adminWeb?.onPause(); obraWeb?.onPause(); super.onPause() }
 
     override fun onStop() { controller.onBackground(); super.onStop() }
 
@@ -124,7 +131,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         popups.forEach { try { it.destroy() } catch (_: Exception) {} }
         popups.clear()
         Rootfs.detach(this)
-        adminWeb?.destroy()
+        adminWeb?.destroy(); obraWeb?.destroy()
         tts?.shutdown()
         termSession?.finishIfRunning()
         if (isFinishing) {
@@ -140,6 +147,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
     override fun onBackPressed() {
         when {
             termOverlay?.visibility == View.VISIBLE -> closeTerminal()
+            obraOverlay != null -> closeObra()
             adminOverlay?.visibility == View.VISIBLE -> adminWeb?.evaluateJavascript("window.__skinBack?__skinBack():false") { r -> if (r != "true") closeAdmin() }
             else -> web.evaluateJavascript("window.FCC?FCC.back():false") { r ->
                 // Sai para a tela inicial do Android sem encerrar: finish() desligaria o assistente e a resposta em andamento.
@@ -194,19 +202,25 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
     private fun workspaceResponse(u: Uri): WebResourceResponse {
         val seg = u.pathSegments                                  // já decodificados: ws, conversa, pastas…, arquivo
         val f = if (seg.size >= 3) controller.workspaceFile(seg[1], seg.drop(2).joinToString("/")) else null
+        return fileResponse(f)
+    }
+
+    private fun fileResponse(f: java.io.File?): WebResourceResponse {
         if (f == null) return WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), "".byteInputStream())
-        val type = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "application/octet-stream"
-        return WebResourceResponse(type, null, 200, "OK", mapOf("Cache-Control" to "no-store"), f.inputStream())
+        val ext = f.extension.lowercase()
+        val type = TEXT_TYPES[ext] ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+        return WebResourceResponse(type, if (ext in TEXT_TYPES) "utf-8" else null, 200, "OK", mapOf("Cache-Control" to "no-store"), f.inputStream())
     }
 
     // ================================================================ ChatController.Host
-    /** Salva o MP4 na galeria (Filmes/FCC). Android 9 ou anterior: o usuário escolhe onde. */
+    /** Salva o MP4 na galeria (Filmes/FCC) e sites ou jogos em Downloads/FCC. Android 9 ou anterior: o usuário escolhe onde. */
     override fun exportVideo(file: java.io.File, share: Boolean) {
         val key = "${file.path}:${file.lastModified()}"
-        exported[key]?.let { u -> if (share) { shareVideo(u); return } }
+        val mime = when (file.extension.lowercase()) { "html" -> "text/html"; "zip" -> "application/zip"; else -> "video/mp4" }; val video = mime == "video/mp4"
+        exported[key]?.let { u -> if (share) { shareVideo(u, mime); return } }
         if (Build.VERSION.SDK_INT < 29) {
             savingVideo = file to share
-            val i = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/mp4").putExtra(Intent.EXTRA_TITLE, file.name)
+            val i = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime).putExtra(Intent.EXTRA_TITLE, file.name)
             try { startActivityForResult(i, REQ_SAVE) } catch (_: Exception) { Toast.makeText(this, "Este aparelho não tem seletor de arquivos.", Toast.LENGTH_LONG).show() }
             return
         }
@@ -215,16 +229,16 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
             try {
                 val v = android.content.ContentValues().apply {
                     put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, file.name)
-                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
-                    put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Movies/FCC")
+                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime)
+                    put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, if (video) "Movies/FCC" else "Download/FCC")
                     put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
                 }
-                uri = contentResolver.insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v) ?: throw java.io.IOException("a galeria recusou o arquivo")
+                uri = contentResolver.insert(if (video) android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI else android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: throw java.io.IOException("o Android recusou o arquivo")
                 copyTo(file, uri)
                 v.clear(); v.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
                 contentResolver.update(uri, v, null, null)
                 val done: Uri = uri
-                ui.post { exported[key] = done; if (share) shareVideo(done) else Toast.makeText(this, "Salvo na galeria, em Filmes/FCC", Toast.LENGTH_LONG).show() }
+                ui.post { exported[key] = done; if (share) shareVideo(done, mime) else Toast.makeText(this, "Salvo na galeria, em Filmes/FCC", Toast.LENGTH_LONG).show() }
             } catch (e: Exception) {
                 uri?.let { try { contentResolver.delete(it, null, null) } catch (_: Exception) {} }
                 ui.post { Toast.makeText(this, "Não foi possível salvar: ${e.message}", Toast.LENGTH_LONG).show() }
@@ -278,10 +292,10 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         out.use { o -> file.inputStream().use { it.copyTo(o) } }
     }
 
-    private fun shareVideo(uri: Uri) {
-        val i = Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    private fun shareVideo(uri: Uri, mime: String = "video/mp4") {
+        val i = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         i.clipData = ClipData.newRawUri("video", uri)
-        try { startActivity(Intent.createChooser(i, "Compartilhar vídeo")) } catch (_: Exception) { Toast.makeText(this, "Nenhum app para compartilhar.", Toast.LENGTH_LONG).show() }
+        try { startActivity(Intent.createChooser(i, "Compartilhar")) } catch (_: Exception) { Toast.makeText(this, "Nenhum app para compartilhar.", Toast.LENGTH_LONG).show() }
     }
 
     override fun js(code: String) {
@@ -316,7 +330,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
                 val u = data.data ?: return
                 Thread {
                     val err = try { copyTo(f, u); null } catch (e: Exception) { e.message ?: "erro" }
-                    ui.post { if (err != null) Toast.makeText(this, "Não foi possível salvar: $err", Toast.LENGTH_LONG).show() else if (share) shareVideo(u) else Toast.makeText(this, "Vídeo salvo", Toast.LENGTH_LONG).show() }
+                    ui.post { if (err != null) Toast.makeText(this, "Não foi possível salvar: $err", Toast.LENGTH_LONG).show() else if (share) shareVideo(u, contentResolver.getType(u) ?: "video/mp4") else Toast.makeText(this, "Arquivo salvo", Toast.LENGTH_LONG).show() }
                 }.start()
             }
             REQ_FILE -> {
@@ -375,6 +389,112 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         view.stopLoading()
         ui.post { popups.remove(view); try { view.destroy() } catch (_: Exception) {} }
         return true
+    }
+
+    // ================================================================ sites e jogos criados pela IA
+    /**
+     * Abre a pasta da conversa em https://{prefixo}-{conversa}.fcc.invalid. Endereço próprio por conversa: o conteúdo
+     * criado não enxerga a interface, a ponte com o Android nem o servidor local (portas são recusadas).
+     */
+    private fun newObraWeb(conv: String, testing: Boolean, onDone: ((WebView) -> Unit)?): WebView {
+        val host = (if (testing) "teste-" else "obra-") + conv.lowercase() + ".fcc.invalid"
+        return WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.mediaPlaybackRequiresUserGesture = true        // o teste automático fica mudo
+            val early = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+            if (early) WebViewCompat.addDocumentStartJavaScript(this, fiscal, setOf("https://$host"))
+            webViewClient = object : WebViewClient() {
+                private var done = false
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                    val u = request.url
+                    if (u.host == host) {
+                        val rel = u.pathSegments.joinToString("/").let { if (u.path.isNullOrEmpty() || u.path!!.endsWith("/")) "$it/index.html".trimStart('/') else it }
+                        if (rel.endsWith("favicon.ico")) return WebResourceResponse("image/x-icon", null, 204, "No Content", emptyMap(), "".byteInputStream())
+                        return fileResponse(controller.workspaceFile(conv, rel))
+                    }
+                    val ok = u.scheme == "data" || u.scheme == "blob" || (u.scheme == "https" && u.port == -1)
+                    return if (ok) null else WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), "".byteInputStream())
+                }
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    if (request.url.host == host) return false
+                    if (!testing && request.isForMainFrame && request.url.scheme in setOf("http", "https", "tel", "mailto", "sms", "whatsapp", "geo")) openExternal(request.url)
+                    return true
+                }
+                override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) { if (!early) view.evaluateJavascript(fiscal, null) }
+                override fun onPageFinished(view: WebView, url: String?) { if (!done) { done = true; onDone?.invoke(view) } }
+                override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                    if (!testing) { closeObra(); Toast.makeText(this@MainActivity, "Ficou pesado demais para este aparelho e precisou fechar.", Toast.LENGTH_LONG).show() }
+                    else { (view.parent as? android.view.ViewGroup)?.removeView(view); view.destroy() }
+                    return true
+                }
+            }
+            if (testing) webChromeClient = object : WebChromeClient() {
+                override fun onJsAlert(view: WebView, url: String?, message: String?, result: JsResult): Boolean { result.confirm(); return true }
+                override fun onJsConfirm(view: WebView, url: String?, message: String?, result: JsResult): Boolean { result.cancel(); return true }
+                override fun onJsPrompt(view: WebView, url: String?, message: String?, value: String?, result: android.webkit.JsPromptResult): Boolean { result.cancel(); return true }
+            } else webChromeClient = WebChromeClient()
+        }
+    }
+
+    private fun obraUrl(conv: String, path: String, testing: Boolean) =
+        Uri.Builder().scheme("https").authority((if (testing) "teste-" else "obra-") + conv.lowercase() + ".fcc.invalid").apply { path.split('/').forEach { appendPath(it) } }.build().toString()
+
+    private fun readErrors(raw: String?): List<Any?> = try { (MiniJson.parse(MiniJson.parse(raw ?: "") as? String ?: "[]") as? List<Any?>).orEmpty() } catch (_: Exception) { emptyList() }
+
+    override fun openObra(conv: String, path: String, title: String) {
+        closeObra()
+        val light = isLight(); val bg = Color.parseColor(if (light) "#FBFBFD" else "#17161C"); val fg = Color.parseColor(if (light) "#1D1B26" else "#F0EFF5")
+        val ov = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isClickable = true; setBackgroundColor(bg) }
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        fun item(label: String, size: Float, desc: String, onClick: () -> Unit) = TextView(this).apply {
+            text = label; gravity = Gravity.CENTER; contentDescription = desc; setTextColor(fg); setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
+            setPadding(dp(12), 0, dp(12), 0); minWidth = dp(48); setOnClickListener { onClick() }
+        }
+        val w = newObraWeb(conv, false, null)
+        bar.addView(item("\u2190", 22f, "Voltar") { closeObra() }, LinearLayout.LayoutParams(WRAP_CONTENT, dp(48)))
+        bar.addView(TextView(this).apply { text = title; setTextColor(fg); setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        bar.addView(item("Recarregar", 14f, "Recarregar") { w.loadUrl(obraUrl(conv, path, false)) }, LinearLayout.LayoutParams(WRAP_CONTENT, dp(48)))
+        bar.addView(item("Enviar", 14f, "Compartilhar") { js("FCC.shareApp(${MiniJson.stringify(conv)}, ${MiniJson.stringify(path)})") }, LinearLayout.LayoutParams(WRAP_CONTENT, dp(48)))
+        ov.addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        ov.addView(w, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        frame.addView(ov, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        obraOverlay = ov; obraWeb = w; obraAt = conv to path
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(frame.windowToken, 0)
+        w.requestFocus(); w.loadUrl(obraUrl(conv, path, false))
+    }
+
+    private fun closeObra() {
+        val ov = obraOverlay ?: return; val w = obraWeb; val (conv, path) = obraAt
+        obraOverlay = null; obraWeb = null
+        frame.removeView(ov)
+        w?.evaluateJavascript("window.__fiscal?JSON.stringify(__fiscal.erros):'[]'") { r ->
+            val e = readErrors(r); if (e.isNotEmpty()) js("FCC.appTested(${MiniJson.stringify(conv)}, ${MiniJson.stringify(path)}, ${MiniJson.stringify(e)}, false)")
+        }
+        ui.postDelayed({ w?.destroy() }, 400)
+    }
+
+    /** Abre a criação escondida atrás da interface, usa por alguns segundos e devolve os erros encontrados. */
+    override fun testObra(conv: String, path: String) {
+        var over = false
+        lateinit var w: WebView
+        fun finish(errors: List<Any?>?) {
+            if (over) return; over = true
+            js("FCC.appTested(${MiniJson.stringify(conv)}, ${MiniJson.stringify(path)}, ${MiniJson.stringify(errors)}, true)")
+            frame.removeView(w); w.destroy()
+        }
+        w = newObraWeb(conv, true) { v ->
+            ui.postDelayed({
+                if (!over) v.evaluateJavascript("window.__fiscal?__fiscal.comecar():''") { kind ->
+                    ui.postDelayed({ if (!over) v.evaluateJavascript("window.__fiscal?__fiscal.resultado():'[]'") { r -> finish(readErrors(r)) } }, if (kind?.contains("jogo") == true) 4500L else 1900L)
+                }
+            }, 900)
+        }
+        frame.addView(w, 0, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        w.loadUrl(obraUrl(conv, path, true))
+        ui.postDelayed({ finish(null) }, 20_000)
     }
 
     override fun openAdmin(view: String) {

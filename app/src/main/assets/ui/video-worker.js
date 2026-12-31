@@ -16,9 +16,21 @@
   Math.random = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const num = (x, d) => (Number.isFinite(+x) && +x > 0 ? +x : d);
 
+  /* diretor automático: onde o roteiro deixou a cena parada, coloca câmera, reação e gesto. Nunca muda o que foi escrito. */
+  function direct(sp) {
+    if (sp.auto === false || !Array.isArray(sp.scenes)) return; const L = x => (Array.isArray(x) ? x : x ? [x] : []), id = x => self.Toon ? self.Toon.key(x) : String(x), REACT = { angry: ['scared', 'shiver'], love: ['shy', 'idle'], cry: ['worried', 'idle'], sad: ['worried', 'idle'], joy: ['joy', 'clap'], happy: ['happy', 'yes'], scared: ['worried', 'idle'], surprised: ['confused', 'shrug'], smug: ['angry', 'cross'], confused: ['confused', 'think'] }, LIVE = ['think', 'yes', 'point', 'shrug', 'wave', 'hips']; let same = 0, prev = '';
+    sp.scenes.forEach((s, i) => {
+      if (!s || typeof s !== 'object' || !(s.actors || s.lines || s.set)) return; const lines = L(s.lines || s.dialogue).map(l => (typeof l === 'string' ? { text: l } : l)).filter(Boolean); if (s.actors) s.actors = L(s.actors).map(a => (typeof a === 'string' ? { who: a } : a)).filter(Boolean); const A = s.actors || [], set = String(s.set || ''); same = set === prev ? same + 1 : 0; prev = set;
+      const hot = lines.find(l => /angry|raiva|surpris|scared|medo/.test(String(l.emotion || ''))) || A.find(a => /angry|raiva|surpris|scared|medo/.test(String(a.emotion || '')));
+      if (s.camera === undefined) { if (hot) s.camera = { zoom: [1.12, 1.42], focus: lines.length ? 'speaker' : hot.who, shake: .6 }; else if (lines.length && (same || i % 2)) s.camera = { zoom: same % 2 ? [1.36, 1.24] : [1.12, 1.3], focus: 'speaker' }; else s.camera = { zoom: i % 3 === 1 ? [1.18, 1] : [1, 1.14] }; }
+      A.forEach((a, k) => { if (a.do || a.from != null || a.to != null || a.steps || a.timeline || a.pose) return; const speaks = lines.some(l => id(l.who || '') === id(a.who || '')), other = lines.find(l => id(l.who || '') !== id(a.who || '') && l.emotion);
+        if (!speaks && other && REACT[other.emotion]) { const [em, ac] = REACT[other.emotion]; a.do = [{ at: 1.1, emotion: em, ...(a.action ? { action: a.action } : { action: ac }) }]; } else if (!a.action || a.action === 'idle') a.do = [{ at: 1.2 + k * .5, action: a.animal ? 'jump' : LIVE[(i + k * 2) % LIVE.length], ...(a.emotion ? { emotion: a.emotion } : {}) }, { at: 2.7 + k * .5, action: 'idle', ...(a.emotion ? { emotion: a.emotion } : {}) }]; });
+    });
+  }
+
   function normalize() {
     if (!spec || typeof spec !== 'object') throw new Error('A cena não chamou video({ ... }).');
-    const scenes = K.prepare(spec), custom = typeof spec.draw === 'function';
+    direct(spec); const scenes = K.prepare(spec), custom = typeof spec.draw === 'function';
     if (!scenes.length && !custom) throw new Error('A cena precisa de scenes: [ ... ] ou de draw(c, t, v).');
     let w = num(spec.width, 1080), h = num(spec.height, 1920);
     if (!spec.width && !spec.height && spec.format) { const f = String(spec.format); if (/horiz|16:9|wide/i.test(f)) { w = 1920; h = 1080; } else if (/quad|1:1|square/i.test(f)) h = 1080; }

@@ -23,15 +23,16 @@
   const sizeFmt = (n) => { if (n < 1024) return n + ' B'; if (n < 1048576) return (n / 1024).toFixed(1) + ' KB'; return (n / 1048576).toFixed(1) + ' MB'; };
   const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
   const ic = (n, c) => '<svg class="i ' + (c || '') + '"><use href="#' + n + '"/></svg>';
-  const SUGG_VIDEO = { e: 'film', t: 'Criar um vídeo', fn: () => videoSheet() };
+  const SUGG_VIDEO = { e: 'film', t: 'Criar um vídeo', fn: () => videoSheet() }, SUGG_SITE = { e: 'globe', t: 'Criar um site', fn: () => siteSheet() }, SUGG_JOGO = { e: 'game', t: 'Criar um jogo', fn: () => gameSheet() };
   const SUGGESTIONS = {
     chat: [SUGG_VIDEO, { e: 'edit', t: 'Escrever um texto', p: 'Escreva um texto sobre ' }, { e: 'search', t: 'Pesquisar um assunto', p: 'Pesquise na internet e me explique de forma simples: ' }],
-    code: [{ e: 'spark', t: 'Criar um site', p: 'Crie um site de uma página para ' }, { e: 'bug', t: 'Corrigir um erro', p: 'Encontre e corrija este erro no meu projeto: ' }, { e: 'code', t: 'Explicar o projeto', p: 'Explique o que faz o código desta pasta, arquivo por arquivo.' }, SUGG_VIDEO]
+    code: [SUGG_SITE, SUGG_JOGO, SUGG_VIDEO, { e: 'bug', t: 'Corrigir um erro', p: 'Encontre e corrija este erro no meu projeto: ' }]
   };
 
   /* ---------- Toast ---------- */
   function toast(t, type = 'info') {
     const container = $('#toast-container');
+    container.textContent = '';
     const el = document.createElement('div');
     el.className = `toast toast-${type}`;
     el.textContent = t;
@@ -265,6 +266,43 @@
       closeSheet(); send('Crie um vídeo ' + ST[pick.s][1] + ', ' + F[pick.f][1] + ' de ' + D[pick.d][1] + ' segundos' + V[pick.v][1] + ': ' + t);
     } }] });
   }
+  /* ---------- Site e jogo ---------- */
+  function segs(box, defs) { const pick = {}; Object.keys(defs).forEach(k => { pick[k] = 0; const g = $('[data-s=' + k + ']', box); defs[k].forEach((x, i) => { const b = el('button', i ? '' : 'on', x[0]); b.type = 'button'; b.addEventListener('click', () => { pick[k] = i; $$('button', g).forEach((q, j) => q.classList.toggle('on', j === i)); }); g.appendChild(b); }); }); return k => defs[k][pick[k]][1]; }
+  function makeSheet(title, icon, html, defs, build) {
+    const box = el('div', '', html), get = segs(box, defs);
+    openSheet({ title, node: box, focus: '#mk-t', actions: [{ label: title, kind: 'primary', icon, keep: true, onClick: () => {
+      const t = $('#mk-t').value.trim(); if (!t) { toast('Conte sua ideia primeiro.'); $('#mk-t').focus(); return; }
+      if (S.gen.running) { toast('Aguarde a resposta terminar.'); return; }
+      closeSheet(); toCode(); send(build(t, get));
+    } }] });
+  }
+  const fieldIdea = (label, ph) => '<label class="fl" for="mk-t">' + label + '</label><textarea id="mk-t" class="field" rows="4" placeholder="' + ph + '"></textarea>', segBox = (label, k, wrap) => '<label class="fl">' + label + '</label><div class="seg' + (wrap ? ' wrap' : '') + '" data-s="' + k + '"></div>';
+  function gameSheet() {
+    makeSheet('Criar jogo', 'game', fieldIdea('Como é o jogo?', 'Ex.: um astronauta pula entre planetas e foge de meteoros. Cada planeta tem um perigo diferente') + segBox('Visual', 'v') + segBox('Tela', 't') + segBox('Tamanho', 'n'),
+      { v: [['2D', '2D'], ['3D', '3D']], t: [['Em pé', 'com a tela em pé'], ['Deitada', 'com a tela deitada']], n: [['Rápido', 'curto e viciante, de partidas rápidas'], ['Completo', 'completo, com fases, inimigos variados e um desafio final']] }, (t, g) => 'Crie um jogo ' + g('v') + ' ' + g('n') + ', ' + g('t') + ': ' + t);
+  }
+  function siteSheet() {
+    makeSheet('Criar site', 'globe', fieldIdea('Para quem é o site?', 'Ex.: minha barbearia no centro, com preços, fotos e botão de agendar. Quanto mais detalhes, melhor') + segBox('Tipo', 'k', true) + segBox('Clima', 'c', true),
+      { k: [['Apresentação', 'de apresentação'], ['Loja ou cardápio', 'com itens, sacola e pedido pelo WhatsApp'], ['Portfólio', 'de portfólio'], ['Evento ou convite', 'de evento, com contagem regressiva e confirmação']], c: [['Você escolhe', ''], ['Escuro', ' O visual deve ser escuro e marcante.'], ['Claro', ' O visual deve ser claro e leve.'], ['Colorido', ' O visual deve ser colorido e divertido.'], ['Elegante', ' O visual deve ser elegante e sóbrio.']] }, (t, g) => 'Crie um site ' + g('k') + ': ' + t + (/[.!?]$/.test(t) ? '' : '.') + g('c'));
+  }
+  /* sites e jogos precisam de arquivos: muda para o Code sozinho */
+  function toCode() { if (kindOf() === 'code') return; S.conv = Object.assign({}, S.conv, { kind: 'code' }); N.post({ a: 'kind', kind: 'code' }); renderChatHeader(); toast('Mudei para o Code, que cria arquivos'); }
+  const BUILD_RX = /\b(cri[ae]r?|fa[cç]a|fazer|mont[ae]r?|desenvolv\w+|ger[ae]r?|program[ae]r?)\b[^.?!]{0,60}\b(sites?|jogos?|joguinhos?|games?|landing|loja (virtual|online)|p[aá]gina (web|de internet))(?![\wà-ú])/i;
+
+  /* cartão do que a IA criou: abrir, compartilhar, corrigir */
+  const checks = {};   /* conversa+arquivo → { run, errs } */
+  function appCard(b) {
+    const conv = S.conv.id, k = conv + b.detail, st = checks[k] || {}, jogo = b.label === 'jogo';
+    const c = el('div', 'vcard app' + (jogo ? ' jogo' : ''), '<div class="v-head"><span class="a-ic">' + ic(jogo ? 'game' : 'globe') + '</span><span class="rt"><b>' + esc(b.name) + '</b><small>' + (st.run ? '<i class="spin"></i> Testando…' : st.errs && st.errs.length ? 'Precisa de ajuste' : st.errs ? 'Testado, sem erros encontrados' : jogo ? 'Jogo' : 'Site') + '</small></span></div>');
+    if (st.errs && st.errs.length && !st.run) c.appendChild(el('div', 'v-err', esc(st.errs.slice(0, 2).join(' '))));
+    const btns = el('div', 'btns'), add = (t, cls, i, fn) => { const x = el('button', 'btn ' + cls, ic(i) + t); x.type = 'button'; x.addEventListener('click', fn); btns.appendChild(x); };
+    add(jogo ? 'Jogar' : 'Abrir site', 'primary', 'play', () => N.post({ a: 'appOpen', conv, path: b.detail }));
+    if (st.errs && st.errs.length && !st.run) add('Corrigir', '', 'bug', () => fixApp(b.detail, st.errs)); add('Compartilhar', '', 'share', () => { toast('Preparando o arquivo…'); N.post({ a: 'appShare', conv, path: b.detail }); });
+    c.appendChild(btns); return c;
+  }
+  function fixApp(path, errs, auto) { if (S.gen.running) { toast('Aguarde a resposta terminar.'); return; } toCode(); send('Testei "' + path + '" e encontrei:\n- ' + errs.join('\n- ') + '\nDescubra a causa, corrija nos arquivos e confira o resto.', auto); }
+  const redrawApp = path => { const m = [...msgs].reverse().find(x => (x.blocks || []).some(b => b.kind === 'app' && b.detail === path)); if (m) updateMsgDom(m); };
+
   /* cena com erro: pede a correção sozinho, no máximo 2 vezes por pedido */
   let fixes = 0;
   function autofix(conv, err) {
@@ -397,6 +435,7 @@
         else if (p.text.trim()) col.appendChild(mdNode(p.text));
       });
       else if (b.kind === 'tool') { const t = toolNode(b); if (open[ti++] && b.output) t.classList.add('open'); col.appendChild(t); }
+      else if (b.kind === 'app' && !m.streaming) col.appendChild(appCard(b));
       else if (b.kind === 'error') col.appendChild(errNode(b));
     });
     if (m.note) col.appendChild(noteNode(m));
@@ -470,6 +509,7 @@
   function send(textOverride, auto) {
     if (S.gen.running) return;
     if (!auto) fixes = 0;
+    if (kindOf() === 'chat' && BUILD_RX.test(textOverride != null ? textOverride : $('#input').value) && !/v[ií]deo|roteiro|ideias?|\btextos?\b|\blistas?\b|\bresumo|\bnomes?\b/i.test(textOverride != null ? textOverride : $('#input').value)) toCode();
     const ta = $('#input');
     const text = String(textOverride != null ? textOverride : ta.value).trim();
     if (!text && !pending.length) return;
@@ -488,6 +528,8 @@
   $('#send-btn').addEventListener('click', () => { if (S.gen.running) N.post({ a: 'stop' }); else send(); });
   $('#attach-btn').addEventListener('click', () => openSheet({ title: 'Adicionar', actions: [
     { label: 'Anexar foto ou arquivo', icon: 'file', onClick: () => N.post({ a: 'attach' }) },
+    { label: 'Criar site', icon: 'globe', keep: true, onClick: () => siteSheet() },
+    { label: 'Criar jogo', icon: 'game', keep: true, onClick: () => gameSheet() },
     { label: 'Criar vídeo MP4', icon: 'film', keep: true, onClick: () => videoSheet() },
     { label: 'Editar um vídeo meu', icon: 'edit', onClick: () => { const t = $('#input'); if (!t.value.trim()) { t.value = 'Edite o vídeo anexado: corte as melhores partes e coloque títulos, transições e música.'; autosize(); } N.post({ a: 'attach' }); } }] }));
   $('#busy-retry').addEventListener('click', () => N.post({ a: 'retryExtract' }));
@@ -567,10 +609,11 @@
     fs.entries.forEach(e => {
       const r = el('button', 'row', ic(e.dir ? 'folder' : 'file', e.dir ? 'acc' : 'dim') + '<span class="rt"><b>' + esc(e.name) + '</b><small>' + (e.dir ? 'Pasta' : sizeFmt(e.size || 0)) + ' · ' + esc(ago(e.mtime)) + '</small></span>' + (e.dir ? ic('next', 'dim') : ''));
       r.type = 'button';
-      r.addEventListener('click', () => { const p = (fs.path ? fs.path + '/' : '') + e.name; if (e.dir) lsDir(p); else if (/\.mp4$/i.test(e.name)) openVideo(p); else N.post({ a: 'cat', path: p }); });
+      r.addEventListener('click', () => { const p = (fs.path ? fs.path + '/' : '') + e.name; if (e.dir) lsDir(p); else if (/\.mp4$/i.test(e.name)) openVideo(p); else if (/\.html?$/i.test(e.name)) htmlSheet(p); else N.post({ a: 'cat', path: p }); });
       list.appendChild(r);
     });
   }
+  function htmlSheet(p) { const conv = S.conv.id; openSheet({ title: p.split('/').pop(), actions: [{ label: 'Abrir', kind: 'primary', icon: 'play', onClick: () => N.post({ a: 'appOpen', conv, path: p }) }, { label: 'Ver código', icon: 'code', onClick: () => N.post({ a: 'cat', path: p }) }, { label: 'Compartilhar', icon: 'share', onClick: () => N.post({ a: 'appShare', conv, path: p }) }] }); }
   async function openVideo(p) {
     const conv = S.conv.id, node = await window.Video.open(conv, p); if (!node) return;
     openSheet({ title: p.split('/').pop(), node, actions: [
@@ -619,7 +662,9 @@
   const FAQ = [
     ['A IA não responde ou dá erro', 'Toque no nome do modelo, na caixa de mensagem, e escolha outro. Se todos falharem, a chave pode ter vencido ou ficado sem saldo: toque em Conectar e cole uma nova. Em Configurações, “Reiniciar assistente” também ajuda.'],
     ['Como conseguir uma chave de API?', 'Abra Conectar provedor, escolha um serviço e toque em “Onde pegar a chave”. Alguns têm plano gratuito com limite de uso. A chave fica guardada só no seu celular.'],
-    ['Qual a diferença entre Chat e Code?', 'Chat é para conversar, pesquisar e criar vídeos. Code cria e edita arquivos na pasta que você escolher. Cada um tem o próprio modelo.'],
+    ['Qual a diferença entre Chat e Code?', 'Chat é para conversar, pesquisar e criar vídeos. Code cria sites, jogos e arquivos na pasta que você escolher. Cada um tem o próprio modelo.'],
+    ['Como fazer um site ou jogo bom?', 'Em Code, toque em + e escolha Criar site ou Criar jogo. Descreva com detalhes. O app abre e testa o resultado sozinho, e pede a correção se achar erro. Depois peça mudanças, como “deixe mais difícil” ou “troque para tons de verde”. Um modelo de IA mais forte dá resultados bem melhores.'],
+    ['Como colocar meu site na internet?', 'Toque em Compartilhar no cartão do site para receber o arquivo. Sites de uma página viram um único .html, que serviços de hospedagem aceitam. Para vários arquivos, vem um .zip.'],
     ['Como fazer um vídeo bom?', 'Conte a história com detalhes: quem são os personagens, onde acontece, qual é o problema e como termina. Depois peça ajustes, como “deixe o final mais engraçado”.'],
     ['O vídeo saiu sem voz', 'Instale a voz em português: no Android, procure por “conversão de texto em voz” nas configurações e baixe Português (Brasil). Depois peça o vídeo de novo.'],
     ['Onde ficam meus vídeos e arquivos?', 'Em Projetos e arquivos. Nos vídeos, toque em “Salvar na galeria” para guardar em Filmes/FCC. Desinstalar o app apaga o que estiver só na pasta interna.']];
@@ -635,6 +680,27 @@
     row('copy', 'Copiar dados do problema', 'Versão, modelo e estado. Não inclui conversas nem chaves', () => { N.post({ a: 'copy', text: 'FCC AI v' + S.version + '\nChat: ' + (picked('chat') || '-') + '\nCode: ' + (picked('code') || '-') + '\nAssistente: ' + S.server.state + (S.server.msg ? ' (' + S.server.msg + ')' : '') + '\n' + ((/Android [^;)]+|Chrome\/\d+/g[Symbol.match](navigator.userAgent) || []).join(' · ')) }); toast('Copiado. Cole na mensagem para o suporte.'); });
     if (APP.suporte) row('msgs', 'Falar com o suporte', 'Abre a página de suporte', () => N.post({ a: 'open', url: APP.suporte })); row('refresh', 'Reiniciar assistente', 'Resolve a maioria dos travamentos', () => act('restartServer')); box.appendChild(s);
   }
+  /* ---------- Habilidades ---------- */
+  let skills = null; const SK = { 'criar-site': ['globe', 'Sites bonitos', 'Temas, ícones, ilustrações, sacola de pedidos e WhatsApp'], 'criar-jogo': ['game', 'Jogos 2D e 3D', 'Motor com toque, som, personagens, fases e recorde'], 'criar-video': ['film', 'Vídeos e desenhos animados', 'Personagens, cenários, vozes, legendas e efeitos'] };
+  function renderSkills() {
+    const box = $('#skills-body'); box.textContent = ''; box.appendChild(el('p', 'lead', 'Habilidades são instruções especiais. A IA usa a certa sozinha quando o pedido combina com ela.')); if (!skills) return;
+    const card = (list) => { const c = el('div', 'card'); list.forEach(k => { const d = SK[k.name] || ['puzzle', k.name, k.desc], row = el('div', 'row skill', ic(d[0]) + '<button class="rt" type="button"><b>' + esc(d[1]) + '</b><small>' + esc(d[2]) + '</small></button>'), sw = el('input', 'sw'); sw.type = 'checkbox'; sw.checked = k.on; sw.setAttribute('aria-label', 'Usar ' + d[1]); sw.addEventListener('change', () => N.post({ a: 'skillToggle', name: k.name, on: sw.checked })); $('.rt', row).addEventListener('click', () => { if (k.own) skillSheet(k); else { sw.checked = !sw.checked; sw.dispatchEvent(new Event('change')); } }); row.appendChild(sw); c.appendChild(row); }); return c; };
+    box.append(el('h3', '', 'Do app'), card(skills.filter(k => !k.own))); const own = skills.filter(k => k.own); box.appendChild(el('h3', '', 'Suas')); if (own.length) box.appendChild(card(own)); else box.appendChild(el('p', 'lead', 'Você ainda não adicionou nenhuma. Ensine do seu jeito, por exemplo como escrever as legendas da sua loja, ou instale uma pronta.'));
+    const b = el('div', 'btns'), add = (t, i, cls, fn) => { const x = el('button', 'btn ' + cls, ic(i) + t); x.type = 'button'; x.addEventListener('click', fn); b.appendChild(x); }; add('Criar habilidade', 'plus', 'primary', () => skillSheet(null)); add('Instalar do GitHub', 'down2', '', installSheet); box.appendChild(b);
+  }
+  function skillSheet(k) {
+    const box = el('div', '', '<label class="fl" for="sk-n">Nome</label><input id="sk-n" class="field" maxlength="48" placeholder="Ex.: legendas da loja" autocomplete="off"><label class="fl" for="sk-d">Quando usar</label><textarea id="sk-d" class="field" rows="2" placeholder="Ex.: quando eu pedir legenda para Instagram"></textarea><label class="fl" for="sk-t">O que a IA deve fazer</label><textarea id="sk-t" class="field" rows="8" placeholder="Ex.: escreva até 3 linhas, com humor leve, e termine com uma pergunta. Nunca use mais de 2 emojis."></textarea>'); if (k) { $('#sk-n', box).value = k.name; $('#sk-d', box).value = k.desc; $('#sk-t', box).value = k.text; }
+    openSheet({ title: k ? 'Editar habilidade' : 'Nova habilidade', node: box, actions: [{ label: 'Salvar', kind: 'primary', keep: true, onClick: () => N.post({ a: 'skillSave', old: k ? k.name : '', name: $('#sk-n').value.trim(), desc: $('#sk-d').value.trim(), text: $('#sk-t').value.trim() }) }, k ? { label: 'Excluir', kind: 'danger', icon: 'trash', keep: true, onClick: () => confirmSheet('Excluir habilidade?', 'A IA deixa de usar “' + k.name + '”.', 'Excluir', () => N.post({ a: 'skillDelete', name: k.name })) } : null].filter(Boolean) });
+  }
+  function installSheet(url) {
+    const box = el('div', '', '<p>Cole o endereço de um projeto ou pasta com habilidades (arquivo SKILL.md). Instale só de quem você confia: ela passa a orientar a IA.</p><input id="sk-u" class="field" type="url" placeholder="github.com/dono/projeto" autocomplete="off" style="margin-top:12px"><button id="sk-ex" class="btn" type="button" style="margin-top:10px">Ver habilidades da Anthropic</button>'); if (typeof url === 'string') $('#sk-u', box).value = url;
+    $('#sk-ex', box).addEventListener('click', () => { $('#sk-u').value = 'https://github.com/anthropics/skills/tree/main/skills'; go2(); }); const go2 = () => { const u = $('#sk-u').value.trim(); if (!u) { toast('Cole o endereço primeiro.'); return; } const b = $('#sheet-actions .btn'); b.disabled = true; b.textContent = 'Baixando…'; N.post({ a: 'skillInstall', url: u }); };
+    openSheet({ title: 'Instalar do GitHub', node: box, focus: '#sk-u', actions: [{ label: 'Instalar', kind: 'primary', icon: 'down2', keep: true, onClick: go2 }] });
+  }
+  function pickSkill(d) {
+    const box = el('div', 'mlist'); d.many.forEach(x => { const b = el('button', 'row', '<span class="rt"><b>' + esc(x.name) + '</b><small>' + esc(String(x.desc).slice(0, 110)) + '</small></span>' + ic('down2', 'dim')); b.type = 'button'; b.addEventListener('click', () => { closeSheet(); toast('Instalando ' + x.name + '…'); N.post({ a: 'skillInstall', url: d.url, pick: x.path }); }); box.appendChild(b); }); openSheet({ title: 'Escolha a habilidade', node: box });
+  }
+
   function aboutSheet() {
     openSheet({ title: 'Sobre o app', html: '<p><b>FCC AI</b> é um projeto autoral e independente de <b>' + esc(APP.autor || 'sasafada') + '</b>.</p><p style="margin-top:10px">O robô, o visual, as telas e o estúdio de vídeo com seus personagens foram criados para este app.</p><p class="fine">© 2026 ' + esc(APP.autor || 'sasafada') + '. Motor de conexão com as IAs: <span class="lnk" data-href="https://github.com/Alishahryar1/free-claude-code">Free Claude Code</span>, © 2026 Ali Khokhar, modificado, sob <span class="lnk" data-href="https://www.gnu.org/licenses/agpl-3.0.html">AGPL-3.0</span>, sem garantia. <span class="lnk" data-href="https://github.com/sasafada/fcc-desktop">Código-fonte</span>.</p>', actions: [{ label: 'Fechar' }] });
   }
@@ -658,6 +724,7 @@
       case 'notices': showNotices(); break;
       case 'help': go('help'); break;
       case 'about': aboutSheet(); break;
+      case 'skills': go('skills'); break;
       case 'providers': connectSheet(); break;
       case 'modelChat': modelSheet('chat'); break; case 'modelCode': modelSheet('code'); break;
       case 'panel': N.post({ a: 'admin' }); break;
@@ -714,6 +781,7 @@
     if (name === 'projects') { renderProject(); lsDir(fs.path); }
     if (name === 'settings') renderSettings();
     if (name === 'help') renderHelp();
+    if (name === 'skills') { renderSkills(); N.post({ a: 'skills' }); }
     closeSidebar();
     const v = $('#v-' + name + ' .scroll'); if (v && name !== 'chat') v.scrollTop = 0;
   }
@@ -737,7 +805,7 @@
       const i = msgs.findIndex(x => x.id === m.id);
       const live = i >= 0 && msgs[i].streaming;
       if (i < 0) msgs.push(m); else msgs[i] = m;
-      if (live && !m.streaming) window.Video.auto(convId, m);
+      if (live && !m.streaming) { window.Video.auto(convId, m); (m.blocks || []).filter(b => b.kind === 'app').forEach(b => { checks[convId + b.detail] = { run: true }; N.post({ a: 'appTest', conv: convId, path: b.detail }); }); }
       updateMsgDom(m);
     },
     toast,
@@ -755,6 +823,14 @@
     },
     models(d) { catBusy = false; if (d.error) catErr = d.error; else { cat = d; catErr = ''; if (d.default) S.model = d.default; } if (drawModels) drawModels(); renderChrome(); },
     keySaved(name, err) { if (err) { toast(err); const b = $('#sheet-actions .btn'); if (b && $('#k-input')) { b.disabled = false; b.textContent = 'Salvar chave'; } } else { toast(name + ' conectado'); catBusy = true; modelSheet(sheetKind); } },
+    skills(list) { skills = list; if (view === 'skills') renderSkills(); },
+    skillDone(d) { if (d.error) { toast(d.error); const b = $('#sk-u') && $('#sheet-actions .btn'); if (b) { b.disabled = false; b.innerHTML = ic('down2') + 'Instalar'; } } else if (d.many && d.many.length) pickSkill(d); else { closeSheet(); toast(d.installed ? 'Habilidade “' + d.installed + '” instalada' : 'Habilidade salva'); } },
+    /* errs: lista de problemas (vazia = tudo certo) ou null = não deu para testar */
+    appTested(conv, path, errs, auto) {
+      checks[conv + path] = errs ? { errs } : {}; if (conv !== S.conv.id) return; redrawApp(path);
+      if (!auto || !errs || !errs.length || S.gen.running) return; if (fixes >= 2) return; fixes++; toast('Achei um problema no teste. Corrigindo…'); fixApp(path, errs, true);
+    },
+    shareApp(conv, path) { toast('Preparando o arquivo…'); N.post({ a: 'appShare', conv, path }); },
     tts(id, b64) { window.Video.tts(id, b64); },
     stat(conv, path, size) { window.Video.stat(conv, path, size); },
     videoSaved(conv, path, err) { window.Video.saved(conv, path, err); if (view === 'projects') lsDir(fs.path); },

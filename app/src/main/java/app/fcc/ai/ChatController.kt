@@ -25,6 +25,8 @@ class ChatController(private val ctx: Context, private val host: Host) {
         fun retryExtraction()
         fun speak(id: String, text: String, rate: Float, pitch: Float)
         fun exportVideo(file: File, share: Boolean)
+        fun openObra(conv: String, path: String, title: String)
+        fun testObra(conv: String, path: String)
     }
 
     private class Turn(val runner: ClaudeRunner?, val msg: Message, val builder: MessageBuilder) { @Volatile var stopRequested = false }
@@ -120,6 +122,23 @@ class ChatController(private val ctx: Context, private val host: Host) {
             "videoExport" -> {
                 val f = resolveIn(m["conv"] as? String ?: "", m["path"] as? String ?: "")
                 if (f != null && f.isFile && f.name.endsWith(".mp4", true)) host.exportVideo(f, m["share"] == true) else toast("Não encontrei o arquivo do vídeo.")
+            }
+            "appOpen" -> openObra(m["conv"] as? String ?: "", m["path"] as? String ?: "")
+            "appTest" -> host.testObra(m["conv"] as? String ?: "", m["path"] as? String ?: "")
+            "appShare" -> shareObra(m["conv"] as? String ?: "", m["path"] as? String ?: "")
+            "skills" -> filePool.execute { pushSkills() }
+            "skillToggle" -> filePool.execute { Skills.toggle(ctx, m["name"] as? String ?: "", m["on"] == true); pushSkills() }
+            "skillDelete" -> filePool.execute { Skills.delete(ctx, m["name"] as? String ?: ""); pushSkills() }
+            "skillSave" -> filePool.execute {
+                val err = try { Skills.save(ctx, m["old"] as? String ?: "", m["name"] as? String ?: "", m["desc"] as? String ?: "", m["text"] as? String ?: "") } catch (e: Exception) { "Não consegui salvar: ${e.message}" }
+                host.js("FCC.skillDone(${MiniJson.stringify(mapOf("error" to err))})"); pushSkills()
+            }
+            "skillInstall" -> modelPool.execute {
+                val r: Map<String, Any?> = try {
+                    val (name, many) = Skills.install(ctx, m["url"] as? String ?: "", m["pick"] as? String ?: "")
+                    mapOf("installed" to name, "url" to m["url"], "many" to many.map { mapOf("path" to it.path, "name" to it.name, "desc" to it.desc) })
+                } catch (e: Exception) { mapOf("error" to if (e is java.net.UnknownHostException) "Sem internet no momento." else (e.message ?: "Não consegui baixar.")) }
+                host.js("FCC.skillDone(${MiniJson.stringify(r)})"); pushSkills()
             }
             "pickFolder" -> host.pickFolder(store.active().id)
             "useInternal" -> useInternal(store.active())
@@ -249,11 +268,14 @@ class ChatController(private val ctx: Context, private val host: Host) {
                     "--include-partial-messages",
                     // sem isto o Claude Code repetiria a 1ª instrução da conversa mesmo depois de alternar Chat/Code
                     "--system-prompt-snapshot", "off", "--effort", level)
-                val video = if (Prompts.wantsVideo(prompt) || msgsOf(c.id).any { it.role == "assistant" && it.plainText().contains("```video") }) "\n\n" + Prompts.VIDEO else ""
+                val past = msgsOf(c.id).flatMap { x -> x.blocks.filter { it.kind == "app" } }
+                val guide = Prompts.guides(prompt, chat, msgsOf(c.id).any { it.role == "assistant" && it.plainText().contains("```video") },
+                    past.any { it.label == "jogo" }, past.any { it.label == "site" }).joinToString("") { Skills.guide(ctx, it) }
+                Skills.sync(ctx)
                 // Chat: instrução curta e poucas ferramentas = resposta mais rápida e nada é alterado nos arquivos
-                inner += if (chat) listOf("--permission-mode", "default", "--tools", "Read,WebSearch,WebFetch", "--strict-mcp-config",
-                    "--allowedTools", "WebSearch,WebFetch", "--system-prompt", Prompts.chat(level) + video)
-                else listOf("--permission-mode", mode, "--append-system-prompt", Prompts.code(level) + video)
+                inner += if (chat) listOf("--permission-mode", "default", "--tools", "Read,WebSearch,WebFetch,Skill", "--strict-mcp-config",
+                    "--allowedTools", "WebSearch,WebFetch,Skill", "--system-prompt", Prompts.chat(level) + guide)
+                else listOf("--permission-mode", mode, "--allowedTools", "Skill", "--append-system-prompt", Prompts.code(level) + guide)
                 // modelo próprio do Chat ou do Code: vai em cada pedido, sem mudar a configuração geral do FCC
                 if (chosen.isNotEmpty()) {
                     val id = "anthropic/$chosen"
@@ -267,6 +289,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
                 val runner = ClaudeRunner(cmd, env, ctx.filesDir)
                 val running = Turn(runner, am, builder).also { it.stopRequested = turn.stopRequested }
                 turns[c.id] = running
+                val since = System.currentTimeMillis() / 1000 * 1000        // alguns sistemas de arquivos guardam só segundos
                 val gate = Object(); var finished = false
                 var lastPush = 0L
                 runner.start(object : ClaudeRunner.Listener {
@@ -299,6 +322,10 @@ class ChatController(private val ctx: Context, private val host: Host) {
                                 else am.blocks.add(Block("error", text = (stderrTail.ifBlank { "O Claude Code encerrou sem responder (código $exitCode)." })))
                             }
                         }
+                        if (!chat) try {
+                            val made = Obras.changed(ctx, ws, since)
+                            synchronized(am) { made.forEach { am.blocks.add(Block("app", name = it.title, label = if (it.game) "jogo" else "site", detail = it.path, status = "ok")) } }
+                        } catch (e: Exception) { android.util.Log.w("fcc", "obras: ${e.message}") }
                         finishTurn(c, am, running, null)
                     }
                 })
@@ -439,6 +466,30 @@ class ChatController(private val ctx: Context, private val host: Host) {
             val truncated = bytes.size > max
             reply(mapOf("text" to String(bytes, 0, minOf(bytes.size, max), Charsets.UTF_8), "truncated" to truncated))
         } catch (e: Exception) { reply(mapOf("error" to "Não foi possível ler: ${e.message}")) }
+    }
+
+    // ------------------------------------------------------------------ habilidades, sites e jogos
+    private fun pushSkills() {
+        val l = try { Skills.list(ctx) } catch (e: Exception) { toast("Não consegui ler as habilidades: ${e.message}"); return }
+        host.js("FCC.skills(${MiniJson.stringify(l)})")
+    }
+
+    private fun openObra(conv: String, path: String) {
+        filePool.execute {
+            val f = workspaceFile(conv, path)
+            val o = try { f?.let { Obras.open(ctx, Workspace.dir(ctx, conv), it) } } catch (_: Exception) { null }
+            if (o == null) toast(if (f == null) "Não encontrei o arquivo." else "Este projeto precisa ser compilado antes de abrir. Peça à IA uma versão em HTML puro.") else ui.post { host.openObra(conv, path, o.title) }
+        }
+    }
+
+    private fun shareObra(conv: String, path: String) {
+        filePool.execute {
+            try {
+                val f = workspaceFile(conv, path) ?: throw java.io.IOException("arquivo não encontrado")
+                val o = Obras.open(ctx, Workspace.dir(ctx, conv), f)
+                val out = Obras.pack(ctx, f, o?.title ?: f.nameWithoutExtension); ui.post { host.exportVideo(out, true) }
+            } catch (e: Exception) { toast("Não consegui preparar o arquivo: ${e.message}") }
+        }
     }
 
     // ------------------------------------------------------------------ vídeos
