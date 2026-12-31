@@ -96,7 +96,7 @@
   const MODES = [
     { id: 'auto', t: 'Automático', d: 'Recomendado: a IA edita arquivos e roda comandos, bloqueando ações arriscadas.' },
     { id: 'bypassPermissions', t: 'Total', d: 'A IA executa tudo sem pedir confirmação. Use com atenção.' },
-    { id: 'acceptEdits', t: 'Cautelosa', d: 'A IA só edita arquivos; comandos de terminal ficam bloqueados.' },
+    { id: 'acceptEdits', t: 'Cautelosa', d: 'A IA só edita arquivos; comandos ficam bloqueados.' },
   ];
 
   /* ---------- Chrome (estado geral) ---------- */
@@ -313,8 +313,11 @@
   });
 
   /* ---------- Robô ---------- */
-  const home = window.Bot.create($('#bot-home')), busyBot = window.Bot.create($('#bot-busy'));
-  const mateEl = el('div', 'mate'), mate = window.Bot.create(mateEl);
+  const moved = k => p => { botPlaced = true; S.botpos = Object.assign({}, S.botpos, { [k]: p }); N.post({ a: 'setting', key: 'botpos', value: JSON.stringify(S.botpos) }); };
+  /* nunca cobre os botões do topo nem a caixa de mensagem */
+  const area = () => { const q = $('#composer').getBoundingClientRect(); return [58, q.height ? q.top : innerHeight - 130]; };
+  const home = window.Bot.create($('#bot-home'), { drag: true, area, moved: moved('home') }), busyBot = window.Bot.create($('#bot-busy'));
+  const mateEl = el('div', 'mate'), mate = window.Bot.create(mateEl, { drag: true, area, moved: moved('mate') });
   mateEl.setAttribute('aria-hidden', 'true'); busyBot.set('work');
   /* companheiro no fim da conversa: pensa, trabalha, comemora ou fica triste */
   function mateSync(fresh) {
@@ -327,6 +330,7 @@
     if (!fresh && now === 'idle' && (was === 'think' || was === 'work')) mate.set('happy', 1800).act('jump').puff('conf', 9);
     if (!fresh && now === 'sad') mate.act('shake');
   }
+  let botPlaced = false;
   let lastTouch = Date.now();
   const homeOn = () => view === 'chat' && !msgs.length && S.mascot && !S.busy && !document.hidden;
   function wake() { lastTouch = Date.now(); if (home.base === 'sleep') { home.set('idle'); home.set('wow', 700).act('jump'); } }
@@ -595,7 +599,46 @@
     $('#srv-title').textContent = t;
     $('#srv-sub').textContent = S.server.state === 'READY' ? 'Rodando neste aparelho' : (S.server.msg || 'Aguarde alguns instantes');
     $('#srv-dot').className = k;
+    $('#bot-back').hidden = !(home.spot || mate.spot);
   }
+  $('#bot-back').addEventListener('click', () => { home.place(null); mate.place(null); S.botpos = {}; N.post({ a: 'setting', key: 'botpos', value: '{}' }); renderSettings(); toast('O robô voltou ao lugar dele'); });
+
+  /* ---------- Ajuda, apoio e sobre ---------- */
+  const APP = window.APP || {};
+  /* código Pix "copia e cola" (padrão BR Code do Banco Central) */
+  function pixKey(k) {
+    k = String(k || '').trim(); if (/@/.test(k)) return k.toLowerCase(); if (/^[0-9a-f]{8}-/i.test(k)) return k.toLowerCase(); const n = k.replace(/\D/g, ''); if (/^\+/.test(k)) return '+' + n; if (n.length === 14) return n;
+    if (n.length === 11) { const dv = c => { let s = 0; for (let i = 0; i < c; i++) s += +n[i] * (c + 1 - i); return (s * 10 % 11) % 10; }; return dv(9) === +n[9] && dv(10) === +n[10] ? n : '+55' + n; } return n.length === 10 ? '+55' + n : k;
+  }
+  function pixCode(value) {
+    const f = (id, v) => id + String(v.length).padStart(2, '0') + v, plain = (s, m) => String(s).normalize('NFD').replace(/[^A-Za-z0-9 ]/g, '').trim().toUpperCase().slice(0, m);
+    const p = f('00', '01') + f('26', f('00', 'br.gov.bcb.pix') + f('01', pixKey(APP.pixChave))) + f('52', '0000') + f('53', '986') + (value ? f('54', value.toFixed(2)) : '') + f('58', 'BR') + f('59', plain(APP.pixNome || APP.autor || 'APP', 25) || 'APP') + f('60', 'BRASIL') + f('62', f('05', '***')) + '6304';
+    let c = 0xFFFF; for (let i = 0; i < p.length; i++) { c ^= p.charCodeAt(i) << 8; for (let b = 0; b < 8; b++) c = c & 0x8000 ? ((c << 1) ^ 0x1021) & 0xFFFF : (c << 1) & 0xFFFF; } return p + c.toString(16).toUpperCase().padStart(4, '0');
+  }
+  window.__pix = pixCode;
+  const FAQ = [
+    ['A IA não responde ou dá erro', 'Toque no nome do modelo, na caixa de mensagem, e escolha outro. Se todos falharem, a chave pode ter vencido ou ficado sem saldo: toque em Conectar e cole uma nova. Em Configurações, “Reiniciar assistente” também ajuda.'],
+    ['Como conseguir uma chave de API?', 'Abra Conectar provedor, escolha um serviço e toque em “Onde pegar a chave”. Alguns têm plano gratuito com limite de uso. A chave fica guardada só no seu celular.'],
+    ['Qual a diferença entre Chat e Code?', 'Chat é para conversar, pesquisar e criar vídeos. Code cria e edita arquivos na pasta que você escolher. Cada um tem o próprio modelo.'],
+    ['Como fazer um vídeo bom?', 'Conte a história com detalhes: quem são os personagens, onde acontece, qual é o problema e como termina. Depois peça ajustes, como “deixe o final mais engraçado”.'],
+    ['O vídeo saiu sem voz', 'Instale a voz em português: no Android, procure por “conversão de texto em voz” nas configurações e baixe Português (Brasil). Depois peça o vídeo de novo.'],
+    ['Onde ficam meus vídeos e arquivos?', 'Em Projetos e arquivos. Nos vídeos, toque em “Salvar na galeria” para guardar em Filmes/FCC. Desinstalar o app apaga o que estiver só na pasta interna.']];
+  function renderHelp() {
+    const box = $('#help-body'); box.textContent = '';
+    if (APP.pixChave) {
+      let val = 10; box.appendChild(el('h3', '', 'Apoie o projeto')); const c = el('div', 'card pix', '<p>Este app é feito de forma independente. Se ele te ajuda, contribua com qualquer valor para ele continuar recebendo melhorias.</p>'), seg = el('div', 'seg'), btns = el('div', 'btns');
+      const draw = () => { seg.textContent = ''; [[5, 'R$ 5'], [10, 'R$ 10'], [20, 'R$ 20'], [0, 'Outro']].forEach(([v, t]) => { const b = el('button', v === val ? 'on' : '', t); b.type = 'button'; b.addEventListener('click', () => { val = v; draw(); }); seg.appendChild(b); }); }; draw();
+      const b1 = el('button', 'btn primary', ic('copy') + 'Copiar código Pix'); b1.type = 'button'; b1.addEventListener('click', () => { N.post({ a: 'copy', text: pixCode(val) }); toast('Código copiado. Cole em “Pix copia e cola” no seu banco.'); mate.set('love', 1600); }); btns.appendChild(b1); c.append(seg, btns); box.appendChild(c);
+    }
+    box.appendChild(el('h3', '', 'Dúvidas')); const q = el('div', 'card faq'); FAQ.forEach(([t, x]) => q.appendChild(el('details', '', '<summary>' + esc(t) + '</summary><p>' + esc(x) + '</p>'))); box.appendChild(q);
+    box.appendChild(el('h3', '', 'Algo deu errado?')); const s = el('div', 'card'), row = (i, t, d, fn) => { const b = el('button', 'row', ic(i) + '<span class="rt"><b>' + t + '</b><small>' + d + '</small></span>'); b.type = 'button'; b.addEventListener('click', fn); s.appendChild(b); };
+    row('copy', 'Copiar dados do problema', 'Versão, modelo e estado. Não inclui conversas nem chaves', () => { N.post({ a: 'copy', text: 'FCC AI v' + S.version + '\nChat: ' + (picked('chat') || '-') + '\nCode: ' + (picked('code') || '-') + '\nAssistente: ' + S.server.state + (S.server.msg ? ' (' + S.server.msg + ')' : '') + '\n' + ((/Android [^;)]+|Chrome\/\d+/g[Symbol.match](navigator.userAgent) || []).join(' · ')) }); toast('Copiado. Cole na mensagem para o suporte.'); });
+    if (APP.suporte) row('msgs', 'Falar com o suporte', 'Abre a página de suporte', () => N.post({ a: 'open', url: APP.suporte })); row('refresh', 'Reiniciar assistente', 'Resolve a maioria dos travamentos', () => act('restartServer')); box.appendChild(s);
+  }
+  function aboutSheet() {
+    openSheet({ title: 'Sobre o app', html: '<p><b>FCC AI</b> é um projeto autoral e independente de <b>' + esc(APP.autor || 'sasafada') + '</b>.</p><p style="margin-top:10px">O robô, o visual, as telas e o estúdio de vídeo com seus personagens foram criados para este app.</p><p class="fine">© 2026 ' + esc(APP.autor || 'sasafada') + '. Motor de conexão com as IAs: <span class="lnk" data-href="https://github.com/Alishahryar1/free-claude-code">Free Claude Code</span>, © 2026 Ali Khokhar, modificado, sob <span class="lnk" data-href="https://www.gnu.org/licenses/agpl-3.0.html">AGPL-3.0</span>, sem garantia. <span class="lnk" data-href="https://github.com/sasafada/fcc-desktop">Código-fonte</span>.</p>', actions: [{ label: 'Fechar' }] });
+  }
+
   $('#sw-mascot').addEventListener('change', e => { S.mascot = e.target.checked; N.post({ a: 'setting', key: 'mascot', value: S.mascot }); renderChrome(); });
   $('#mode-chip').addEventListener('click', () => modelSheet());
   $('#chat-folder').addEventListener('click', () => { if (!S.conv.folder || S.conv.folder.kind === 'none') askFolder(); else go('projects'); });
@@ -609,15 +652,12 @@
       case 'admin': N.post({ a: 'admin' }); break;
       case 'login': N.post({ a: 'admin', focus: 'oauth' }); toast('Em "Provedores", escolha o provedor e toque em Conectar.'); break;
       case 'restartServer': N.post({ a: 'restartServer' }); toast('Reiniciando o assistente…'); break;
-      case 'terminal': confirmSheet('Abrir o terminal?', 'É uma área técnica, só para diagnóstico. Você não precisa dela para conversar com a IA.', 'Abrir terminal', () => N.post({ a: 'terminal' })); break;
       case 'serverLog': N.post({ a: 'serverLog' }); break;
       case 'report': N.post({ a: 'report' }); break;
       case 'profile': promptSheet('Seu nome', S.user.name, 'Salvar', v => N.post({ a: 'profile', name: v.trim() })); break;
       case 'notices': showNotices(); break;
-      case 'license': openSheet({ title: 'Sobre e licenças', html: '<p>Este app usa e modifica o <b>Free Claude Code</b>, copyright © 2026 Ali Khokhar, sob a licença AGPL-3.0, sem garantia. Os vídeos usam o mp4-muxer (MIT). A aparência do painel de provedores foi alterada. O código deste app está aberto no GitHub.</p>', actions: [
-        { label: 'Código deste app', onClick: () => N.post({ a: 'open', url: 'https://github.com/sasafada/fcc-desktop' }) },
-        { label: 'Projeto original', onClick: () => N.post({ a: 'open', url: 'https://github.com/Alishahryar1/free-claude-code' }) },
-        { label: 'Texto da licença', onClick: () => N.post({ a: 'open', url: 'https://www.gnu.org/licenses/agpl-3.0.html' }) }] }); break;
+      case 'help': go('help'); break;
+      case 'about': aboutSheet(); break;
       case 'providers': connectSheet(); break;
       case 'modelChat': modelSheet('chat'); break; case 'modelCode': modelSheet('code'); break;
       case 'panel': N.post({ a: 'admin' }); break;
@@ -673,6 +713,7 @@
     if (name === 'convs') renderConvs();
     if (name === 'projects') { renderProject(); lsDir(fs.path); }
     if (name === 'settings') renderSettings();
+    if (name === 'help') renderHelp();
     closeSidebar();
     const v = $('#v-' + name + ' .scroll'); if (v && name !== 'chat') v.scrollTop = 0;
   }
@@ -681,7 +722,8 @@
   window.FCC = {
     state(p) {
       const prevFolder = (S.conv.folder || {}).kind, prevId = S.conv.id;
-      Object.assign(S, p);
+      const keep = S.botpos; Object.assign(S, p);
+      if (typeof p.botpos === 'string') { if (botPlaced) S.botpos = keep; else { try { S.botpos = JSON.parse(p.botpos) || {}; } catch (e) { S.botpos = {}; } botPlaced = true; const ok = q => q && q.x >= 0 && q.y >= 0 && q.x <= 1 && q.y <= 1; if (ok(S.botpos.home)) home.place(S.botpos.home); if (ok(S.botpos.mate)) mate.place(S.botpos.mate); } }
       renderChrome();
       if (S.conv.id && S.conv.id !== prevId) { askedFolder[S.conv.id] = askedFolder[S.conv.id] || false; }
       if (S.conv.id && kindOf() === 'code' && (S.conv.folder || {}).kind === 'none' && !askedFolder[S.conv.id] && !S.busy && !$('#sheet-backdrop').classList.contains('on')) {

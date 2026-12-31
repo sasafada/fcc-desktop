@@ -496,7 +496,9 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
     }
 
     // ================================================================ terminal técnico (opcional, fora da experiência normal)
-    override fun openTerminal() {
+    /** Sem entrada na interface: o usuário não tem acesso ao terminal. */
+    @Suppress("unused")
+    private fun openTerminal() {
         if (termOverlay == null) {
             val p = Properties()
             p["background"] = "#0A0B0F"; p["foreground"] = "#F5F6FA"; p["cursor"] = "#6C5CE7"

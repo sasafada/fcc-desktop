@@ -12,9 +12,10 @@
     '<g class="f love"><path class="hrt" d="M49 57c-9-6-6-13-1-11l1 1 1-1c5-2 8 5-1 11ZM71 57c-9-6-6-13-1-11l1 1 1-1c5-2 8 5-1 11Z"/></g>' +
     '<g class="m smile"><path d="M56 62q4 3.500 8 0"/></g><g class="m frown"><path d="M56 65q4-4 8 0"/></g><g class="m oh"><circle cx="60" cy="63.500" r="2.500"/></g></g></g></g></g><g class="b-fx"></g>';
   const FACE = { idle: ['open', 'smile'], happy: ['happy', 'smile'], sad: ['open', 'frown'], sleep: ['sleep', ''], dizzy: ['dizzy', 'oh'], wink: ['wink', 'smile'], love: ['love', 'smile'], think: ['open', ''], work: ['open', 'smile'], wow: ['open', 'oh'] };
-  const ACT_MS = { jump: 650, wave: 1500, spin: 800, shake: 600, nod: 700, peek: 1600 };
+  const ACT_MS = { jump: 650, wave: 1500, spin: 800, shake: 600, nod: 700, peek: 1600, land: 600 };
 
-  function create(host) {
+  function create(host, opts) {
+    opts = opts || {};
     const s = document.createElementNS(NS, 'svg');
     s.setAttribute('viewBox', '0 0 120 124'); s.setAttribute('class', 'fbot'); s.innerHTML = SVG;
     host.appendChild(s);
@@ -44,27 +45,43 @@
         for (let i = 0; i < (n || 1); i++) {
           const g = document.createElementNS(NS, 'g'), x = 60 + (Math.random() - .5) * 60;
           g.setAttribute('transform', 'translate(' + x.toFixed(0) + ' 24)');
-          g.innerHTML = kind === 'z' ? '<text class="p z">z</text>' : kind === 'heart' ? '<path class="p heart" d="M0 6c-9-6-6-13-1-11l1 1 1-1c5-2 8 5-1 11Z"/>' : '<rect class="p conf c' + (i % 3) + '" width="5" height="5" rx="1.500"/>';
+          g.innerHTML = kind === 'z' ? '<text class="p z">z</text>' : kind === 'dust' ? '<ellipse class="p dust" cy="86" rx="7" ry="5"/>' : kind === 'heart' ? '<path class="p heart" d="M0 6c-9-6-6-13-1-11l1 1 1-1c5-2 8 5-1 11Z"/>' : '<rect class="p conf c' + (i % 3) + '" width="5" height="5" rx="1.500"/>';
           g.firstChild.style.animationDelay = (i * 70) + 'ms'; fx.appendChild(g); setTimeout(() => g.remove(), 1500 + i * 70);
         }
         return bot;
       }
     };
-    /* toque: cada toque reage diferente; muitos seguidos deixam tonto; passar o dedo é carinho */
-    let taps = 0, tapT = 0, turn = 0, down = null, rub = 0;
+    /* toque: cada toque reage diferente; muitos seguidos deixam tonto; segurar parado é carinho; arrastar leva para outro lugar */
+    let taps = 0, tapT = 0, turn = 0, d = null, hold = 0, sway = 0, raf = 0;
     const TAP = [() => bot.set('happy', 1100).act('jump'), () => bot.set('wink', 1300).act('wave'), () => bot.set('wow', 900).act('spin'), () => bot.set('happy', 1200).act('nod').puff('conf', 9)];
-    s.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY }; rub = 0; try { s.setPointerCapture(e.pointerId); } catch (x) { /* sem captura */ } });
-    s.addEventListener('pointermove', e => {
-      if (!down) return; rub += Math.hypot(e.clientX - down.x, e.clientY - down.y); down = { x: e.clientX, y: e.clientY };
-      if (rub > 150) { rub = 0; taps = 0; bot.set('love', 1600).puff('heart', 3); down.pet = true; s.dataset.pet = '1'; }
-    });
-    s.addEventListener('pointercancel', () => { down = null; delete s.dataset.pet; });
-    s.addEventListener('pointerup', () => {
-      const petted = s.dataset.pet; down = null; delete s.dataset.pet; if (petted || rub > 40 || s.dataset.mood === 'dizzy') return;
+    /* lugar escolhido, em fração da tela (vale depois de girar o celular ou abrir o teclado) */
+    bot.place = (p) => {
+      bot.spot = p || null; s.classList.toggle('free', !!p); if (!p) { s.style.left = s.style.top = ''; return bot; }
+      const w = s.clientWidth || size.w, h = s.clientHeight || size.h; s.style.left = Math.round(Math.max(0, Math.min(innerWidth - w, p.x * innerWidth - w / 2))) + 'px'; const [t0, t1] = opts.area ? opts.area() : [0, innerHeight]; s.style.top = Math.round(Math.max(t0, Math.min(t1 - h, p.y * innerHeight - h / 2))) + 'px'; return bot;
+    };
+    const size = { w: 0, h: 0 };
+    const swing = () => { raf = 0; if (!d || !d.drag) return; d.vx *= .86; sway += (Math.max(-32, Math.min(32, d.vx * 2.2)) - sway) * .22; s.style.setProperty('--sway', sway.toFixed(1) + 'deg'); raf = requestAnimationFrame(swing); };
+    const pet = () => { if (!d || d.drag) return; d.pet = true; taps = 0; bot.set('love', 1600).puff('heart', 3); hold = setTimeout(pet, 900); };
+    function end(drop) {
+      clearTimeout(hold); const q = d; d = null; if (!q) return; if (raf) cancelAnimationFrame(raf); raf = 0;
+      if (q.drag) { s.classList.remove('held'); s.style.setProperty('--sway', '0deg'); sway = 0; bot.set(q.far > 2600 ? 'dizzy' : 'happy', q.far > 2600 ? 2200 : 1100).act('land').puff('dust', 6); if (opts.moved) opts.moved(bot.spot); return; }
+      if (!drop || q.pet || s.dataset.mood === 'dizzy') return;
       clearTimeout(tapT); tapT = setTimeout(() => { taps = 0; }, 1200);
       if (++taps >= 6) { taps = 0; bot.set('dizzy', 2200).act('shake'); return; }
       TAP[turn++ % TAP.length]();
+    }
+    s.addEventListener('pointerdown', e => {
+      const r = s.getBoundingClientRect(); size.w = r.width; size.h = r.height; d = { x: e.clientX, y: e.clientY, ox: e.clientX - r.left - r.width / 2, oy: e.clientY - r.top - r.height / 2, vx: 0, far: 0, drag: false };
+      clearTimeout(hold); hold = setTimeout(pet, 480); try { s.setPointerCapture(e.pointerId); } catch (x) { /* sem captura */ }
     });
+    s.addEventListener('pointermove', e => {
+      if (!d) return; const mx = e.clientX - d.x, my = e.clientY - d.y;
+      if (!d.drag) { if (!opts.drag || Math.hypot(mx, my) < 12) return; d.drag = true; clearTimeout(hold); s.style.width = size.w + 'px'; s.style.height = size.h + 'px'; bot.set('wow'); base = 'idle'; s.classList.add('held'); }
+      d.vx = d.vx * .5 + mx * .5; d.far += Math.hypot(mx, my); d.x = e.clientX; d.y = e.clientY; show(Math.abs(d.vx) > 22 ? 'dizzy' : d.far > 260 ? 'happy' : 'wow');
+      bot.place({ x: (e.clientX - d.ox) / innerWidth, y: (e.clientY - d.oy) / innerHeight }); if (!raf) raf = requestAnimationFrame(swing);
+    });
+    s.addEventListener('pointercancel', () => end(false)); s.addEventListener('pointerup', () => end(true));
+    addEventListener('resize', () => { if (bot.spot && !d) bot.place(bot.spot); });
     show('idle');
     return bot;
   }

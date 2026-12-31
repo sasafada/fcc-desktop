@@ -20,7 +20,6 @@ class ChatController(private val ctx: Context, private val host: Host) {
         fun pickFolder(convId: String)
         fun pickAttachment()
         fun openAdmin(view: String = "")
-        fun openTerminal()
         fun openUrl(url: String)
         fun copy(text: String)
         fun retryExtraction()
@@ -132,7 +131,6 @@ class ChatController(private val ctx: Context, private val host: Host) {
             "addKey" -> addKey(m["key"] as? String ?: "", (m["value"] as? String).orEmpty().trim(), m["name"] as? String ?: "")
             "tts" -> host.speak(m["id"] as? String ?: "", (m["text"] as? String ?: "").take(3000), (m["rate"] as? Number)?.toFloat() ?: 1f, (m["pitch"] as? Number)?.toFloat() ?: 1f)
             "restartServer" -> FccServer.restart(ctx)
-            "terminal" -> host.openTerminal()
             "serverLog" -> showServerLog()
             "attach" -> host.pickAttachment()
             "ls" -> listDir(m["path"] as? String ?: "")
@@ -500,6 +498,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
         when (key) {
             "mode" -> (value as? String)?.takeIf { it in setOf("auto", "bypassPermissions", "acceptEdits") }?.let { prefs.edit().putString("mode", it).apply() }
             "level" -> (value as? String)?.takeIf { it in Prompts.LEVELS }?.let { prefs.edit().putString("level", it).apply() }
+            "botpos" -> (value as? String)?.takeIf { it.length < 300 }?.let { prefs.edit().putString("botpos", it).apply() }
             "mascot" -> prefs.edit().putBoolean("mascot", value == true).apply()
             "theme" -> (value as? String)?.takeIf { it in setOf("auto", "dark", "light") }?.let { prefs.edit().putString("theme", it).apply() }
         }
@@ -566,7 +565,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
             "server" to mapOf("state" to FccServer.state.name, "port" to FccServer.port, "msg" to FccServer.lastError.take(160)),
             "gen" to mapOf("running" to turns.containsKey(c.id), "convId" to if (turns.containsKey(c.id)) c.id else ""),
             "notices" to notices,
-            "model" to model,
+            "model" to model, "botpos" to prefs.getString("botpos", "{}"),
             "picked" to mapOf("chat" to prefs.getString("model_chat", "").orEmpty(), "code" to prefs.getString("model_code", "").orEmpty()),
             "settings" to mapOf("level" to (prefs.getString("level", "high") ?: "high"), "mode" to (prefs.getString("mode", "auto") ?: "auto"), "theme" to (prefs.getString("theme", "auto") ?: "auto")),
             "mascot" to prefs.getBoolean("mascot", true),
