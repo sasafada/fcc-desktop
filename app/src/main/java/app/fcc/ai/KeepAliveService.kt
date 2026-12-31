@@ -20,15 +20,15 @@ class KeepAliveService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL, "FCC Claude em execução", NotificationManager.IMPORTANCE_LOW))
+            NotificationChannel(CHANNEL, "App em funcionamento", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(
             this, 0,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = Notification.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("FCC Claude")
-            .setContentText("Sessão ativa — toque para abrir")
+            .setSmallIcon(R.drawable.ic_aviso)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText("Pronto para criar. Toque para abrir")
             .setOngoing(true)
             .setContentIntent(open)
             .build()

@@ -2,7 +2,7 @@
   'use strict';
 
   /* ======================================================================
-   * FCC AI — Interface (frontend). O backend (FCC Server + Claude Code)
+   * Sasa AI — Interface (frontend). O backend (FCC Server + Claude Code)
    * roda no Linux interno e conversa com esta tela pela ponte "AndroidBridge".
    * ====================================================================== */
 
@@ -122,7 +122,7 @@
     return '';
   }
   function renderChrome() {
-    $('#ver').textContent = 'v' + S.version;
+    $('#ver').textContent = 'v' + S.version; checkUpdate();
     const nm = (S.user.name || 'U').trim();
     $('#avatar').textContent = (nm[0] || 'U').toUpperCase();
     $('#uname').textContent = S.user.name || 'Configurações';
@@ -649,7 +649,7 @@
   $('#bot-back').addEventListener('click', () => { home.place(null); mate.place(null); S.botpos = {}; N.post({ a: 'setting', key: 'botpos', value: '{}' }); renderSettings(); toast('O robô voltou ao lugar dele'); });
 
   /* ---------- Ajuda, apoio e sobre ---------- */
-  const APP = window.APP || {};
+  const APP = window.APP || {}, NOME = APP.nome || 'Sasa AI';
   /* código Pix "copia e cola" (padrão BR Code do Banco Central) */
   function pixKey(k) {
     k = String(k || '').trim(); if (/@/.test(k)) return k.toLowerCase(); if (/^[0-9a-f]{8}-/i.test(k)) return k.toLowerCase(); const n = k.replace(/\D/g, ''); if (/^\+/.test(k)) return '+' + n; if (n.length === 14) return n;
@@ -670,10 +670,10 @@
     ['Como colocar meu site na internet?', 'Toque em Compartilhar no cartão do site para receber o arquivo. Sites de uma página viram um único .html, que serviços de hospedagem aceitam. Para vários arquivos, vem um .zip.'],
     ['Como fazer um vídeo bom?', 'Conte a história com detalhes: quem são os personagens, onde acontece, qual é o problema e como termina. Depois peça ajustes, como “deixe o final mais engraçado”.'],
     ['O vídeo saiu sem voz', 'Instale a voz em português: no Android, procure por “conversão de texto em voz” nas configurações e baixe Português (Brasil). Depois peça o vídeo de novo.'],
-    ['Onde ficam meus vídeos e arquivos?', 'Em Projetos e arquivos. Nos vídeos, toque em “Salvar na galeria” para guardar em Filmes/FCC. Desinstalar o app apaga o que estiver só na pasta interna.']];
+    ['Onde ficam meus vídeos e arquivos?', 'Em Projetos e arquivos. Nos vídeos, toque em “Salvar na galeria” para guardar em Filmes/Sasa AI. Desinstalar o app apaga o que estiver só na pasta interna.']];
   function renderDonate() {
     const box = $('#donate-body'); box.textContent = ''; let val = 10;
-    box.appendChild(el('div', 'd-hero', '<svg viewBox="0 0 48 48" aria-hidden="true"><use href="#bothead"/></svg><h3>Ajude o FCC AI a continuar</h3><p>Este app é feito de forma independente. Qualquer valor ajuda a trazer novidades e correções.</p>'));
+    box.appendChild(el('div', 'd-hero', '<svg viewBox="0 0 48 48" aria-hidden="true"><use href="#bothead"/></svg><h3>Ajude o ' + esc(NOME) + ' a continuar</h3><p>Este app é feito de forma independente. Qualquer valor ajuda a trazer novidades e correções.</p>'));
     const c = el('div', 'card pix', '<label class="fl">Escolha o valor</label><div class="vals"></div><div class="d-outro" hidden><input id="d-valor" class="field" inputmode="decimal" placeholder="Quanto? Ex.: 15,00" aria-label="Valor em reais" autocomplete="off"></div>'), vals = $('.vals', c), outro = $('.d-outro', c), inp = $('#d-valor', c);
     const draw = () => { vals.textContent = ''; [[5, 'R$ 5'], [10, 'R$ 10'], [20, 'R$ 20'], [50, 'R$ 50'], [100, 'R$ 100'], [0, 'Outro']].forEach(([v, t]) => { const x = el('button', v === val ? 'on' : '', t); x.type = 'button'; x.setAttribute('aria-pressed', v === val); x.addEventListener('click', () => { val = v; draw(); if (!v) inp.focus(); }); vals.appendChild(x); }); outro.hidden = val !== 0; }; draw();
     const go1 = el('button', 'btn primary block', ic('copy') + 'Copiar código Pix'); go1.type = 'button'; go1.addEventListener('click', () => {
@@ -687,7 +687,7 @@
     const box = $('#help-body'); box.textContent = '';
     box.appendChild(el('h3', '', 'Dúvidas')); const q = el('div', 'card faq'); FAQ.forEach(([t, x]) => q.appendChild(el('details', '', '<summary>' + esc(t) + '</summary><p>' + esc(x) + '</p>'))); box.appendChild(q);
     box.appendChild(el('h3', '', 'Algo deu errado?')); const s = el('div', 'card'), row = (i, t, d, fn) => { const b = el('button', 'row', ic(i) + '<span class="rt"><b>' + t + '</b><small>' + d + '</small></span>'); b.type = 'button'; b.addEventListener('click', fn); s.appendChild(b); };
-    row('copy', 'Copiar dados do problema', 'Versão, modelo e estado. Não inclui conversas nem chaves', () => { N.post({ a: 'copy', text: 'FCC AI v' + S.version + '\nChat: ' + (picked('chat') || '-') + '\nCode: ' + (picked('code') || '-') + '\nAssistente: ' + S.server.state + (S.server.msg ? ' (' + S.server.msg + ')' : '') + '\n' + ((/Android [^;)]+|Chrome\/\d+/g[Symbol.match](navigator.userAgent) || []).join(' · ')) }); toast('Copiado. Cole na mensagem para o suporte.'); });
+    row('copy', 'Copiar dados do problema', 'Versão, modelo e estado. Não inclui conversas nem chaves', () => { N.post({ a: 'copy', text: NOME + ' v' + S.version + '\nChat: ' + (picked('chat') || '-') + '\nCode: ' + (picked('code') || '-') + '\nAssistente: ' + S.server.state + (S.server.msg ? ' (' + S.server.msg + ')' : '') + '\n' + ((/Android [^;)]+|Chrome\/\d+/g[Symbol.match](navigator.userAgent) || []).join(' · ')) }); toast('Copiado. Cole na mensagem para o suporte.'); });
     if (APP.suporte) row('msgs', 'Falar com o suporte', 'Abre a página de suporte', () => N.post({ a: 'open', url: APP.suporte })); row('refresh', 'Reiniciar assistente', 'Resolve a maioria dos travamentos', () => act('restartServer')); box.appendChild(s);
   }
   /* ---------- Habilidades ---------- */
@@ -737,9 +737,18 @@
   function askPack(d) { packOn = false; openSheet({ title: 'Este plugin faz mais', html: '<p><b>' + esc(d.ask.join(', ')) + '</b> traz ' + esc(d.parts.join(' e ')) + '. Isso pode mexer nos seus arquivos ou na internet sem a IA pedir.</p><p style="margin-top:10px">Se não conhece quem fez, adicione só as instruções.</p>', actions: [{ label: 'Só as instruções', kind: 'primary', keep: true, onClick: () => packGo(d.keys, 'safe') }, { label: 'Adicionar tudo', keep: true, onClick: () => packGo(d.keys, 'all') }] }); }
 
   function aboutSheet() {
-    openSheet({ title: 'Sobre o app', html: '<p><b>FCC AI</b> é um projeto autoral e independente de <b>' + esc(APP.autor || 'sasafada') + '</b>.</p><p style="margin-top:10px">O robô, o visual, as telas e o estúdio de vídeo com seus personagens foram criados para este app.</p><p class="fine">© 2026 ' + esc(APP.autor || 'sasafada') + '. Motor de conexão com as IAs: <span class="lnk" data-href="https://github.com/Alishahryar1/free-claude-code">Free Claude Code</span>, © 2026 Ali Khokhar, modificado, sob <span class="lnk" data-href="https://www.gnu.org/licenses/agpl-3.0.html">AGPL-3.0</span>, sem garantia. <span class="lnk" data-href="https://github.com/sasafada/fcc-desktop">Código-fonte</span>.</p>', actions: [{ label: 'Fechar' }] });
+    openSheet({ title: 'Sobre o app', html: '<p><b>' + esc(NOME) + '</b> é um projeto autoral e independente de <b>' + esc(APP.autor || 'sasafada') + '</b>.</p><p style="margin-top:10px">O robô, o visual, as telas e o estúdio de vídeo com seus personagens foram criados para este app.</p><p class="fine">© 2026 ' + esc(APP.autor || 'sasafada') + '. Motor de conexão com as IAs: <span class="lnk" data-href="https://github.com/Alishahryar1/free-claude-code">Free Claude Code</span>, © 2026 Ali Khokhar, modificado, sob <span class="lnk" data-href="https://www.gnu.org/licenses/agpl-3.0.html">AGPL-3.0</span>, sem garantia. <span class="lnk" data-href="https://github.com/sasafada/fcc-desktop">Código-fonte</span>.</p>', actions: [{ label: 'Fechar' }] });
   }
 
+  /* ---------- Atualização: compara com o último Release publicado no GitHub ---------- */
+  let upd = null, updAsked = false, updLoud = false;
+  function checkUpdate(loud) { if (!APP.repo || (updAsked && !loud)) return; updAsked = true; updLoud = !!loud; N.post({ a: 'update', repo: APP.repo }); }
+  function drawUpdate() { const on = !!(upd && upd.version); $('#upd').hidden = !on; if (on) { $('#upd span').textContent = 'Versão ' + upd.version + ' disponível'; $('#upd-s').textContent = 'Versão ' + upd.version + ' disponível'; } }
+  function updateSheet() {
+    if (!upd || !upd.version) { toast('Procurando…'); checkUpdate(true); return; }
+    openSheet({ title: 'Versão ' + upd.version, html: (upd.notes ? '<p style="white-space:pre-line">' + esc(upd.notes) + '</p>' : '<p>Há uma versão nova do app.</p>') + '<p class="fine">Baixe e instale por cima. Suas conversas e chaves continuam aqui: não desinstale a versão atual.</p>', actions: [{ label: 'Baixar', kind: 'primary', icon: 'down2', onClick: () => N.post({ a: 'open', url: upd.url }) }, { label: 'Agora não' }] });
+  }
+  $$('[data-nome]').forEach(e => { e.textContent = NOME; }); document.title = NOME;
   $('#doar').hidden = !APP.pixChave;
   $('#sw-mascot').addEventListener('change', e => { S.mascot = e.target.checked; N.post({ a: 'setting', key: 'mascot', value: S.mascot }); renderChrome(); });
   $('#mode-chip').addEventListener('click', () => modelSheet());
@@ -761,6 +770,7 @@
       case 'help': go('help'); break;
       case 'about': aboutSheet(); break;
       case 'skills': go('skills'); break;
+      case 'update': updateSheet(); break;
       case 'addPack': go('skills'); addSheet(); break;
       case 'donate': go('donate'); break;
       case 'providers': connectSheet(); break;
@@ -868,6 +878,7 @@
     skills(list) { skills = list; if (view === 'skills') renderSkills(); },
 skillDone(d) { if (d.error) toast(d.error); else { closeSheet(); toast('Habilidade salva'); } },
     packLoading() { packWait(); },
+    update(d) { const loud = updLoud; updLoud = false; if (d.error) { if (loud) toast(d.error); return; } upd = d.version ? d : null; drawUpdate(); if (loud) { if (upd) updateSheet(); else toast('Você já está na versão mais nova.'); } },
     pack(d) { if (!packOn || !$('#sheet-backdrop').classList.contains('on')) { packOn = false; return; } if (d.error) { packOn = false; closeSheet(); toast(d.error); } else packSheet(d); },
     packDone(d) { if (d.ask) return askPack(d); packOn = false; closeSheet(); if (d.error) { toast(d.error); return; } toast(d.done.length > 1 ? d.done.length + ' itens adicionados' : '“' + d.done[0] + '” pronto para usar'); mate.set('joy', 1400); },
     /* errs: lista de problemas (vazia = tudo certo) ou null = não deu para testar */

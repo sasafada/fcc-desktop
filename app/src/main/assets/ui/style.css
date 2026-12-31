@@ -1,4 +1,4 @@
-/* FCC AI — interface. Um único arquivo de estilo; tema em html[data-theme]. */
+/* Sasa AI — interface. Um único arquivo de estilo; tema em html[data-theme]. */
 @font-face { font-family: Figtree; src: url(fonts/figtree.woff2) format('woff2'); font-weight: 300 900; font-display: block; }
 :root { --bg:#17161c; --side:#121116; --card:#201f27; --raise:#292832; --line:#34323f; --tx:#f0eff5; --tx2:#aaa7b8; --tx3:#8a8799;
   --accent:#8273f5; --acctx:#a99efb; --onacc:#fff; --pink:#ff6fa5; --ok:#4cc38a; --warn:#e9b44c; --bad:#f2807a; --badbg:#35212a; --code:#121116; --shade:rgba(6,5,10,.6); color-scheme:dark; }
@@ -131,6 +131,7 @@ code,pre { font-family:ui-monospace,"Roboto Mono",monospace; } .md :not(pre) > c
 .a-ic { width:44px; height:44px; flex:none; display:grid; place-items:center; border-radius:12px; background:var(--accent); color:#fff; } .jogo .a-ic { background:var(--pink); } .vcard.app small { display:flex; align-items:center; gap:6px; } .vcard.app small .spin { width:13px; height:13px; }
 .seg.wrap { flex-wrap:wrap; } .seg.wrap button { flex:1 1 auto; padding:0 12px; } #sheet-body input.field { color:var(--tx); } .lead { padding:4px 2px 0; font-size:15px; color:var(--tx2); }
 .skill .rt { text-align:left; } .skill .rt small { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; } .skill .sw { flex:none; } #skills-body .btns .btn { flex:1; white-space:nowrap; }
+.upd { display:inline-flex; align-items:center; gap:8px; min-height:44px; padding:0 16px; margin:0 auto 14px; border-radius:22px; background:var(--accent); color:var(--onacc); font-weight:500; } .upd[hidden] { display:none; }
 /* doação e pacotes */
 .doar { display:flex; align-items:center; gap:14px; width:100%; min-height:76px; padding:14px 16px; margin-top:4px; border-radius:18px; background:var(--pink); color:#33081c; text-align:left; } .doar[hidden] { display:none; } .doar .rt b { font-size:18px; font-weight:600; color:inherit; } .doar .rt small { color:inherit; opacity:.85; font-size:15px; } .doar:active { filter:brightness(.94); } .doar .i:first-child { width:30px; height:30px; } .doar .i:first-child use { fill:currentColor; }
 .d-hero { text-align:center; padding:18px 12px 22px; } .d-hero svg { width:92px; height:92px; } .d-hero h3 { margin:8px 0 6px; padding:0; font-size:23px; font-weight:600; color:var(--tx); } .d-hero p { color:var(--tx2); font-size:16px; max-width:34ch; margin:0 auto; }

@@ -51,7 +51,8 @@
   }
   function start(j) { if (j.st === 'run' || j.st === 'wait') return; if (j.url) { URL.revokeObjectURL(j.url); j.url = null; } queue.push(j); set(j, 'wait'); next(); }
   function cancel(j) { if (running && running.j === j) finish(() => set(j, 'none')); }
-  function finish(fn) { const r = running; running = null; if (r) { clearTimeout(r.dog); r.w.terminate(); URL.revokeObjectURL(r.u); Object.values(r.clips || {}).forEach(c => { c.v.removeAttribute('src'); c.v.load(); URL.revokeObjectURL(c.u); }); } fn(); next(); }
+  const awake = on => H.N.post({ a: 'awake', on });
+  function finish(fn) { const r = running; running = null; if (!queue.length) awake(false); if (r) { clearTimeout(r.dog); r.w.terminate(); URL.revokeObjectURL(r.u); Object.values(r.clips || {}).forEach(c => { c.v.removeAttribute('src'); c.v.load(); URL.revokeObjectURL(c.u); }); } fn(); next(); }
   async function get(u, kind) { if (window.__inline && window.__inline[u] != null) return window.__inline[u]; const r = await fetch(u); if (!r.ok) throw new Error(u); return r[kind](); }
 
   /* ---------- material da cena: fotos, vídeos, música e narração ---------- */
@@ -74,7 +75,7 @@
   async function next() {
     if (running || !queue.length) return;
     const j = queue.shift(), r = running = { j, w: { terminate() {} }, u: '', dog: 0 };
-    set(j, 'run', { pct: 0 });
+    awake(true); set(j, 'run', { pct: 0 });
     const bad = (err, scene) => { if (running !== r) return; finish(() => set(j, 'err', { err, scene: !!scene })); if (scene && j.auto) { j.auto = false; H.autofix(j.conv, err); } };
     try {
       if (!base) { const [m, w, font] = await Promise.all([get('vendor/mp4-muxer.js', 'text'), Promise.all([get('../skills/criar-jogo/three.min.js', 'text'), get('video-toon.js', 'text'), get('video-3d.js', 'text'), get('video-kit.js', 'text'), get('video-worker.js', 'text')]).then(x => x.join('\n;')), get('fonts/figtree.woff2', 'arrayBuffer')]); base = { src: m + '\n;' + w + '\n;', font }; }

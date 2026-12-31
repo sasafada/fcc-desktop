@@ -20,6 +20,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
         fun pickFolder(convId: String)
         fun pickAttachment()
         fun pickPack()
+        fun keepScreen(on: Boolean)
         fun openAdmin(view: String = "")
         fun openUrl(url: String)
         fun copy(text: String)
@@ -134,6 +135,8 @@ class ChatController(private val ctx: Context, private val host: Host) {
                 val err = try { Skills.save(ctx, m["old"] as? String ?: "", m["name"] as? String ?: "", m["desc"] as? String ?: "", m["text"] as? String ?: "") } catch (e: Exception) { "Não consegui salvar: ${e.message}" }
                 host.js("FCC.skillDone(${MiniJson.stringify(mapOf("error" to err))})"); pushSkills()
             }
+            "awake" -> { recording = m["on"] == true; host.keepScreen(recording); updateWake() }
+            "update" -> checkUpdate(m["repo"] as? String ?: "")
             "packFile" -> host.pickPack()
             "packLink" -> pack { Packs.fromLink(ctx, m["text"] as? String ?: "") }
             "packText" -> pack { Packs.fromText(ctx, m["text"] as? String ?: ""); "" }
@@ -187,7 +190,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
 
     private fun deleteConv(id: String) {
         val c = store.find(id) ?: return
-        turns.remove(id)?.runner?.stop()
+        turns.remove(id)?.runner?.stop(); updateWake()
         c.treeUri?.let { t -> if (store.items.none { it.id != id && it.treeUri == t }) Workspace.releasePermission(ctx, t) }
         Workspace.deleteAll(ctx, id)
         chats.delete(id); cache.remove(id)
@@ -227,7 +230,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
     private fun runTurn(c: Conversation, am: Message, prompt: String, attempt: Int) {
         val builder = MessageBuilder(am)
         val turn = Turn(null, am, builder)
-        turns[c.id] = turn
+        turns[c.id] = turn; updateWake()
         pushState(); pushMsg(c.id, am)
         Thread({
             try {
@@ -294,7 +297,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
                 val env = Proot.env(ctx).associate { it.substringBefore('=') to it.substringAfter('=') }
                 val runner = ClaudeRunner(cmd, env, ctx.filesDir)
                 val running = Turn(runner, am, builder).also { it.stopRequested = turn.stopRequested }
-                turns[c.id] = running
+                turns[c.id] = running; updateWake()
                 val since = System.currentTimeMillis() / 1000 * 1000        // alguns sistemas de arquivos guardam só segundos
                 val gate = Object(); var finished = false
                 var lastPush = 0L
@@ -318,7 +321,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
                         if ((failedResume || resumeErr) && attempt == 0 && !stoppedByUser) {
                             synchronized(am) { am.blocks.removeAll { it.kind == "error" } }
                             c.claudeSession = null; store.save()
-                            turns.remove(c.id)
+                            turns.remove(c.id); updateWake()
                             ui.post { runTurn(c, am, prompt, 1) }
                             return
                         }
@@ -349,7 +352,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
             am.blocks.filter { it.kind == "tool" && it.status == "run" }.forEach { it.status = "ok" }
         }
         ui.post {
-            turns.remove(c.id)
+            turns.remove(c.id); updateWake()
             try { chats.save(c.id, msgsOf(c.id)) } catch (_: Exception) {}
             pushMsg(c.id, am); pushState()
             if (c.treeUri != null && c.kind != "chat") syncQuiet(c)   // devolve para a pasta do Android o que a IA mudou
@@ -475,6 +478,34 @@ class ChatController(private val ctx: Context, private val host: Host) {
     }
 
     // ------------------------------------------------------------------ habilidades, sites e jogos
+    // ------------------------------------------------------------------ aparelho acordado enquanto há trabalho
+    private var recording = false
+    private val wake by lazy { (ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "sasa:trabalho").apply { setReferenceCounted(false) } }
+    /** Segura o processador durante uma resposta ou gravação; solta sozinho em 45 min se algo falhar. */
+    private fun updateWake() = ui.post {
+        try { if (recording || turns.isNotEmpty()) wake.acquire(45 * 60_000L) else if (wake.isHeld) wake.release() } catch (e: Exception) { android.util.Log.w("fcc", "wake: ${e.message}") }
+    }
+    fun release() { recording = false; try { if (wake.isHeld) wake.release() } catch (_: Exception) {} }
+
+    // ------------------------------------------------------------------ versão nova
+    private fun checkUpdate(repo: String) {
+        if (!Regex("[\\w.-]+/[\\w.-]+").matches(repo)) return
+        Thread {
+            val r: Map<String, Any?> = try {
+                val c = java.net.URL("https://api.github.com/repos/$repo/releases/latest").openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 10_000; c.readTimeout = 10_000; c.setRequestProperty("Accept", "application/vnd.github+json")
+                try {
+                    when (c.responseCode) {
+                        200 -> Update.newer(c.inputStream.bufferedReader().use { it.readText() }, versionName()) ?: emptyMap()
+                        404 -> emptyMap()                               // nenhum Release publicado ainda
+                        else -> mapOf("error" to "Não consegui verificar agora. Tente mais tarde.")
+                    }
+                } finally { c.disconnect() }
+            } catch (_: Exception) { mapOf("error" to "Sem internet para verificar.") }
+            host.js("FCC.update(${MiniJson.stringify(r)})")
+        }.start()
+    }
+
     private fun packError(e: Exception) = when (e) {
         is java.net.UnknownHostException, is java.net.ConnectException -> "Sem internet no momento."
         is java.net.SocketTimeoutException -> "A internet demorou demais. Tente de novo."

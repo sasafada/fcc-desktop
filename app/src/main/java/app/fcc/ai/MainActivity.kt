@@ -131,6 +131,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
     override fun onDestroy() {
         popups.forEach { try { it.destroy() } catch (_: Exception) {} }
         popups.clear()
+        controller.release()
         Rootfs.detach(this)
         adminWeb?.destroy(); obraWeb?.destroy()
         tts?.shutdown()
@@ -214,7 +215,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
     }
 
     // ================================================================ ChatController.Host
-    /** Salva o MP4 na galeria (Filmes/FCC) e sites ou jogos em Downloads/FCC. Android 9 ou anterior: o usuário escolhe onde. */
+    /** Salva o MP4 na galeria (Filmes/Sasa AI) e sites ou jogos em Downloads/Sasa AI. Android 9 ou anterior: o usuário escolhe onde. */
     override fun exportVideo(file: java.io.File, share: Boolean) {
         val key = "${file.path}:${file.lastModified()}"
         val mime = when (file.extension.lowercase()) { "html" -> "text/html"; "zip" -> "application/zip"; else -> "video/mp4" }; val video = mime == "video/mp4"
@@ -231,7 +232,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
                 val v = android.content.ContentValues().apply {
                     put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, file.name)
                     put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime)
-                    put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, if (video) "Movies/FCC" else "Download/FCC")
+                    put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, if (video) "Movies/Sasa AI" else "Download/Sasa AI")
                     put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
                 }
                 uri = contentResolver.insert(if (video) android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI else android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: throw java.io.IOException("o Android recusou o arquivo")
@@ -239,7 +240,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
                 v.clear(); v.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
                 contentResolver.update(uri, v, null, null)
                 val done: Uri = uri
-                ui.post { exported[key] = done; if (share) shareVideo(done, mime) else Toast.makeText(this, "Salvo na galeria, em Filmes/FCC", Toast.LENGTH_LONG).show() }
+                ui.post { exported[key] = done; if (share) shareVideo(done, mime) else Toast.makeText(this, "Salvo na galeria, em Filmes/Sasa AI", Toast.LENGTH_LONG).show() }
             } catch (e: Exception) {
                 uri?.let { try { contentResolver.delete(it, null, null) } catch (_: Exception) {} }
                 ui.post { Toast.makeText(this, "Não foi possível salvar: ${e.message}", Toast.LENGTH_LONG).show() }
@@ -320,6 +321,10 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         catch (_: Exception) { Toast.makeText(this, "Este aparelho não tem seletor de arquivos.", Toast.LENGTH_LONG).show() }
     }
 
+    override fun keepScreen(on: Boolean) {
+        ui.post { if (on) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+
     override fun pickPack() {
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
         try { startActivityForResult(i, REQ_PACK) }
@@ -351,7 +356,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
     }
 
     override fun copy(text: String) {
-        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("FCC AI", text))
+        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Sasa AI", text))
     }
 
     override fun openUrl(url: String) { openExternal(Uri.parse(url)) }

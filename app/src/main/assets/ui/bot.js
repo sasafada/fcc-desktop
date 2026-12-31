@@ -1,4 +1,4 @@
-/* Robô do FCC: humor (rosto), ações (movimento) e reação ao toque. Sem dependências. */
+/* Robô do app: humor (rosto), ações (movimento) e reação ao toque. Sem dependências. */
 (function () {
   'use strict';
   const NS = 'http://www.w3.org/2000/svg';
