@@ -22,7 +22,11 @@
   };
   const sizeFmt = (n) => { if (n < 1024) return n + ' B'; if (n < 1048576) return (n / 1024).toFixed(1) + ' KB'; return (n / 1048576).toFixed(1) + ' MB'; };
   const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
-  const SUGGESTIONS = [{ e: '⌘', t: 'Criar um projeto', p: 'Ajude-me a iniciar um novo projeto de software.' }, { e: '⌁', t: 'Corrigir um erro', p: 'Ajude-me a investigar e corrigir um erro no meu código.' }, { e: '✧', t: 'Explicar código', p: 'Explique este código passo a passo.' }];
+  const ic = (n, c) => '<svg class="i ' + (c || '') + '"><use href="#' + n + '"/></svg>';
+  const SUGGESTIONS = [
+    { e: 'spark', t: 'Criar um site', p: 'Crie um site de uma página para ' },
+    { e: 'bug', t: 'Corrigir um erro', p: 'Encontre e corrija este erro no meu projeto: ' },
+    { e: 'code', t: 'Explicar o projeto', p: 'Explique o que faz o código desta pasta, arquivo por arquivo.' }];
 
   /* ---------- Toast ---------- */
   function toast(t, type = 'info') {
@@ -31,7 +35,7 @@
     el.className = `toast toast-${type}`;
     el.textContent = t;
     container.appendChild(el);
-    setTimeout(() => { el.style.animation = 'slideDown 0.2s var(--ease-in) forwards'; setTimeout(() => el.remove(), 200); }, 3000);
+    setTimeout(() => el.remove(), 3000);
   }
 
   /* ---------- Sheet (Bottom Sheet) ---------- */
@@ -41,7 +45,7 @@
     if (o.html != null) body.innerHTML = o.html; else if (o.node) body.appendChild(o.node);
     const acts = $('#sheet-actions'); acts.innerHTML = '';
     (o.actions || []).forEach(a => {
-      const b = el('button', 'btn ' + (a.kind || '') + ' block', (a.icon ? '<svg class="icon icon-sm"><use href="#' + a.icon + '"></use></svg>' : '') + esc(a.label));
+      const b = el('button', 'btn ' + (a.kind || '') + ' block', (a.icon ? ic(a.icon) : '') + esc(a.label));
       b.addEventListener('click', () => { if (a.keep !== true) closeSheet(); if (a.onClick) a.onClick(); });
       acts.appendChild(b);
     });
@@ -54,7 +58,7 @@
 
   function promptSheet(title, value, okLabel, cb) {
     openSheet({
-      title, html: '<input type="text" id="p-input" maxlength="80" class="input">', focus: '#p-input',
+      title, html: '<input type="text" id="p-input" maxlength="80" class="field">', focus: '#p-input',
       actions: [{ label: okLabel, kind: 'primary', onClick: () => cb(($('#p-input') || {}).value || '') }, { label: 'Cancelar' }]
     });
     const i = $('#p-input'); i.value = value || '';
@@ -93,12 +97,6 @@
     { id: 'acceptEdits', t: 'Cautelosa', d: 'A IA só edita arquivos; comandos de terminal ficam bloqueados.' },
   ];
 
-  /* ---------- Utilidades DOM ---------- */
-  function measure() {
-    const h = $('#composer').offsetHeight || 0;
-    document.documentElement.style.setProperty('--comp', (document.body.classList.contains('comp') ? h + 16 : 0) + 'px');
-  }
-
   /* ---------- Chrome (estado geral) ---------- */
   function srvText() {
     switch (S.server.state) {
@@ -110,9 +108,8 @@
   }
   function folderText() {
     const f = S.conv.folder || { kind: 'none' };
-    if (f.kind === 'saf') return '📁 ' + (f.name || 'Pasta do celular');
-    if (f.kind === 'internal') return '📁 Pasta interna do app';
-    return '📁 Escolha uma pasta';
+    if (f.kind === 'saf') return f.name || 'Pasta do celular';
+    return f.kind === 'internal' ? 'Pasta interna' : 'Escolher pasta';
   }
   function syncText() {
     const s = (S.conv.sync || {});
@@ -125,6 +122,10 @@
     $('#ver').textContent = 'v' + S.version;
     const nm = (S.user.name || 'U').trim();
     $('#avatar').textContent = (nm[0] || 'U').toUpperCase();
+    $('#uname').textContent = S.user.name || 'Configurações';
+    const h = new Date().getHours(), g = h < 5 ? 'Boa noite' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
+    $('#greet').textContent = g + (S.user.name ? ', ' + S.user.name.split(' ')[0] : '') + '.';
+    $('#sw-mascot').checked = !!S.mascot;
     $('#belldot').classList.toggle('on', S.notices.some(n => !n.read));
     document.body.classList.toggle('no-mascot', !S.mascot);
     renderRecent();
@@ -142,21 +143,45 @@
     }
     const send = $('#send-btn');
     send.classList.toggle('sending', !!S.gen.running);
+    send.setAttribute('aria-label', S.gen.running ? 'Parar resposta' : 'Enviar');
+    syncSend();
     if (view === 'chat') renderChatHeader();
     if (view === 'convs') renderConvs();
     if (view === 'projects') renderProject();
     if (view === 'settings') renderSettings();
-    if (view === 'skills') renderSkills();
-    if (view === 'plugins') renderPlugins();
-    if (view === 'about') renderAbout();
   }
-  function renderRecent() { const list = $('#recent-list'); if (!list) return; list.textContent = ''; (S.convs || []).slice(0, 8).forEach(conv => { const b = el('button', 'recent-item', '<span class="recent-dot">◌</span><span class="recent-label">' + esc(conv.name || 'Conversa') + '</span>'); b.type = 'button'; b.addEventListener('click', () => { N.post({ a: 'openConv', id: conv.id }); go('chat'); closeSidebar(); }); list.appendChild(b); }); if (!(S.convs || []).length) list.appendChild(el('p', 'recent-empty', 'Suas conversas aparecerão aqui.')); }
-  function applyTheme() { const mode = (S.settings || {}).theme || 'auto'; document.documentElement.dataset.theme = mode === 'light' ? 'light' : 'dark'; document.documentElement.dataset.themeMode = mode; const input = $('#theme-' + (mode === 'auto' ? 'auto' : mode)); if (input) input.checked = true; }
+  function renderRecent() {
+    const list = $('#recent-list'); list.textContent = '';
+    (S.convs || []).slice(0, 20).forEach(c => {
+      const b = el('button', 'nav' + (c.id === S.conv.id ? ' on' : ''), '<span>' + esc(c.name || 'Conversa') + '</span>'); b.type = 'button';
+      holdable(b, () => { N.post({ a: 'openConv', id: c.id }); go('chat'); closeSidebar(); }, () => convMenu(c));
+      list.appendChild(b);
+    });
+    if (!(S.convs || []).length) list.appendChild(el('p', 'hint', 'Suas conversas aparecem aqui.'));
+  }
+  /* toque abre; segurar mostra opções (sem disparar o toque depois) */
+  function holdable(b, tap, hold) {
+    let timer = 0, held = false;
+    const clear = () => { clearTimeout(timer); timer = 0; };
+    b.addEventListener('touchstart', () => { held = false; timer = setTimeout(() => { held = true; hold(); }, 520); }, { passive: true });
+    ['touchend', 'touchmove', 'touchcancel'].forEach(ev => b.addEventListener(ev, clear, { passive: true }));
+    b.addEventListener('contextmenu', e => { e.preventDefault(); clear(); if (!held) { held = true; hold(); } });
+    b.addEventListener('click', () => { if (held) { held = false; return; } tap(); });
+  }
+  const sysLight = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : { matches: false };
+  if (sysLight.addEventListener) sysLight.addEventListener('change', () => applyTheme());
+  function applyTheme() {
+    const mode = (S.settings || {}).theme || 'dark';
+    document.documentElement.dataset.theme = mode === 'light' || (mode === 'auto' && sysLight.matches) ? 'light' : 'dark';
+  }
   function renderChatHeader() {
     $('#chat-title').textContent = S.conv.name || 'Conversa';
-    const f = $('#chat-folder'); f.textContent = folderText() + (syncText() ? ' · ' + syncText() : '');
-    f.className = 'pill' + ((S.conv.sync || {}).state === 'error' ? ' bad' : '');
-    const [t, k] = srvText(); const s = $('#chat-server'); s.textContent = t; s.className = 'pill srv ' + k;
+    const st = (S.conv.sync || {}).state, none = !S.conv.folder || S.conv.folder.kind === 'none';
+    const f = $('#chat-folder'); $('span', f).textContent = st === 'syncing' ? 'Sincronizando…' : folderText();
+    f.className = 'chip' + (st === 'error' ? ' bad' : none ? ' ask' : '');
+    $('span', $('#mode-chip')).textContent = (MODES.find(m => m.id === (S.settings || {}).mode) || MODES[0]).t;
+    const [t, k] = srvText(); $('#chat-server').textContent = t;
+    const line = $('#srvline'); line.hidden = k === 'ok'; line.className = 'srvline ' + k;
   }
 
   /* ---------- Markdown / Código ---------- */
@@ -179,7 +204,7 @@
         else if (code.textContent.length < 6000) window.hljs.highlightElement(code);
       } catch (e) { /* sem destaque */ }
       const wrap = el('div', 'code');
-      const head = el('div', 'code-head', '<span>' + esc(lang || 'código') + '</span><button class="btn btn-ghost btn-sm copy" type="button"><svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copiar</button>');
+      const head = el('div', 'code-head', '<span>' + esc(lang || 'código') + '</span><button class="copy" type="button">' + ic('copy') + 'Copiar</button>');
       pre.parentNode.insertBefore(wrap, pre); wrap.appendChild(head); wrap.appendChild(pre);
     });
     return d;
@@ -189,13 +214,45 @@
     if (cp) {
       const code = $('code', cp.closest('.code')); const txt = code ? code.textContent : '';
       N.post({ a: 'copy', text: txt });
-      cp.classList.add('done'); cp.innerHTML = '<svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> Copiado';
-      setTimeout(() => { cp.classList.remove('done'); cp.innerHTML = '<svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copiar'; }, 1800);
+      cp.classList.add('done'); cp.innerHTML = ic('check') + 'Copiado';
+      setTimeout(() => { cp.classList.remove('done'); cp.innerHTML = ic('copy') + 'Copiar'; }, 1800);
       return;
     }
     const a = e.target.closest && e.target.closest('.lnk');
     if (a) { e.preventDefault(); const u = a.dataset.href || ''; if (/^https?:\/\//i.test(u)) N.post({ a: 'open', url: u }); }
   });
+
+  /* ---------- Robô ---------- */
+  const home = window.Bot.create($('#bot-home')), busyBot = window.Bot.create($('#bot-busy'));
+  const mateEl = el('div', 'mate'), mate = window.Bot.create(mateEl);
+  mateEl.setAttribute('aria-hidden', 'true'); busyBot.set('work');
+  /* companheiro no fim da conversa: pensa, trabalha, comemora ou fica triste */
+  function mateSync(fresh) {
+    const m = msgs[msgs.length - 1], was = mate.base; if (!m) return;
+    const bl = m.blocks || [], last = bl[bl.length - 1] || {};
+    const now = m.streaming ? (last.kind === 'tool' && last.status === 'run' ? 'work' : 'think') : last.kind === 'error' ? 'sad' : 'idle';
+    mateEl.classList.toggle('live', !!m.streaming);
+    if (now === was) return;
+    mate.set(now);
+    if (!fresh && now === 'idle' && (was === 'think' || was === 'work')) mate.set('happy', 1800).act('jump').puff('conf', 9);
+    if (!fresh && now === 'sad') mate.act('shake');
+  }
+  let lastTouch = Date.now();
+  const homeOn = () => view === 'chat' && !msgs.length && S.mascot && !S.busy && !document.hidden;
+  function wake() { lastTouch = Date.now(); if (home.base === 'sleep') { home.set('idle'); home.set('wow', 700).act('jump'); } }
+  document.addEventListener('pointerdown', e => { wake(); if (homeOn()) home.lookAt(e.clientX, e.clientY, 1500); }, { passive: true });
+  document.addEventListener('pointermove', e => { if (homeOn()) home.lookAt(e.clientX, e.clientY, 1500); }, { passive: true });
+  $('#input').addEventListener('input', () => { wake(); const n = $('#input').value.length; if (homeOn()) home.look(((n % 24) / 24 - .5) * 9, 5, 1200); });
+  /* vida própria quando ninguém mexe; dorme depois de 45 s */
+  setInterval(() => {
+    if (!homeOn()) return;
+    const quiet = Date.now() - lastTouch;
+    if (home.base === 'sleep') { home.puff('z'); return; }
+    if (quiet > 45000) { home.look(0, 0).set('sleep'); return; }
+    if (quiet < 3500 || home.mood !== 'idle') return;
+    const r = Math.random();
+    if (r < .3) home.look(-6, 0, 900); else if (r < .6) home.look(6, 0, 900); else if (r < .75) home.act('wave'); else if (r < .9) home.act('peek'); else home.set('happy', 900).act('nod');
+  }, 2600);
 
   /* ---------- Mensagens ---------- */
   const msgsEl = $('#messages');
@@ -212,8 +269,8 @@
 
   function toolNode(b) {
     const t = el('div', 'tool ' + (b.status === 'ok' ? 'ok' : b.status === 'err' ? 'err' : 'run'));
-    const st = b.status === 'run' ? '<span class="st"><i class="spinner spinner-sm"></i></span>' : '<span class="st"><svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (b.status === 'err' ? '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>' : '<polyline points="20 6 9 17 4 12"/>') + '</svg></span>';
-    const head = el('button', 't-head', st + '<b>' + esc(b.label || b.name || 'Ferramenta') + '</b><span class="d">' + esc(b.detail || '') + '</span>');
+    const st = b.status === 'run' ? '<i class="spin"></i>' : ic(b.status === 'err' ? 'warn' : 'check');
+    const head = el('button', 't-head', st + '<b>' + esc(b.label || b.name || 'Ferramenta') + '</b><span>' + esc(b.detail || '') + '</span>' + (b.output ? ic('down', 'dim') : ''));
     head.type = 'button';
     t.appendChild(head);
     if (b.output) { const pre = el('pre'); pre.textContent = b.output; t.appendChild(pre); head.addEventListener('click', () => t.classList.toggle('open')); }
@@ -225,41 +282,40 @@
     const c = el('div', 'errcard');
     c.innerHTML = '<div class="t">Não consegui concluir</div><div>' + esc(txt.slice(0, 600)) + '</div>';
     const btns = el('div', 'btns');
-    if (prov) { const b1 = el('button', 'btn btn-primary', 'Abrir provedores'); b1.addEventListener('click', () => N.post({ a: 'admin' })); btns.appendChild(b1); }
+    if (prov) { const b1 = el('button', 'btn primary', 'Abrir provedores'); b1.addEventListener('click', () => N.post({ a: 'admin' })); btns.appendChild(b1); }
     const b2 = el('button', 'btn', 'Tentar de novo'); b2.addEventListener('click', retryLast); btns.appendChild(b2);
     c.appendChild(btns); return c;
   }
   function noteNode(m) {
-    const n = el('div', 'note' + (m.noteKind === 'wait' ? ' wait' : ''), '<i class="spinner spinner-sm"></i><span>' + esc(m.note) + '</span>');
+    const n = el('div', 'note' + (m.noteKind === 'wait' ? ' wait' : ''), '<i class="spin"></i><span>' + esc(m.note) + '</span>');
     if (m.noteKind === 'retry') {
-      const b = el('button', 'btn btn-ghost', 'Provedores'); b.style.marginLeft = 'auto'; b.addEventListener('click', () => N.post({ a: 'admin' })); n.appendChild(b);
+      const b = el('button', 'btn', 'Provedores'); b.style.marginLeft = 'auto'; b.addEventListener('click', () => N.post({ a: 'admin' })); n.appendChild(b);
     }
     return n;
   }
   function fillAssistant(col, m) {
+    const open = $$('.tool', col).map(t => t.classList.contains('open'));
     col.textContent = '';
-    const bubble = el('div', 'bubble');
+    let ti = 0;
     (m.blocks || []).forEach(b => {
-      if (b.kind === 'text') { if ((b.text || '').trim()) bubble.appendChild(mdNode(b.text)); }
-      else if (b.kind === 'tool') bubble.appendChild(toolNode(b));
-      else if (b.kind === 'error') bubble.appendChild(errNode(b));
+      if (b.kind === 'text') { if ((b.text || '').trim()) col.appendChild(mdNode(b.text)); }
+      else if (b.kind === 'tool') { const t = toolNode(b); if (open[ti++] && b.output) t.classList.add('open'); col.appendChild(t); }
+      else if (b.kind === 'error') col.appendChild(errNode(b));
     });
-    if (m.note) bubble.appendChild(noteNode(m));
-    if (m.streaming && !m.note) bubble.appendChild(el('div', 'dots', '<i></i><i></i><i></i>'));
-    col.appendChild(bubble);
-    if (!m.streaming) {
-      const text = (m.blocks || []).filter(b => b.kind === 'text').map(b => b.text).join('\n\n');
-      if (text.trim()) {
-        const acts = el('div', 'acts'); const c = el('button', 'btn btn-ghost btn-sm', 'Copiar resposta');
-        c.addEventListener('click', () => { N.post({ a: 'copy', text }); toast('Resposta copiada'); });
-        acts.appendChild(c); col.appendChild(acts);
-      }
-    }
+    if (m.note) col.appendChild(noteNode(m));
+    if (m.streaming) return;
+    const text = (m.blocks || []).filter(b => b.kind === 'text').map(b => b.text).join('\n\n');
+    if (!text.trim()) return;
+    const acts = el('div', 'acts');
+    const btn = (icon, label, fn) => { const c = el('button', 'ib sm', ic(icon)); c.type = 'button'; c.setAttribute('aria-label', label); c.addEventListener('click', fn); acts.appendChild(c); };
+    btn('copy', 'Copiar resposta', () => { N.post({ a: 'copy', text }); toast('Resposta copiada'); });
+    btn('refresh', 'Refazer resposta', retryLast);
+    col.appendChild(acts);
   }
   function fillUser(bubble, m) {
     bubble.textContent = '';
     (m.blocks || []).forEach(b => {
-      if (b.kind === 'file') bubble.appendChild(el('span', 'fchip', '<svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>' + esc(b.name || b.detail)));
+      if (b.kind === 'file') bubble.appendChild(el('span', 'fchip', ic('file') + esc(b.name || b.detail)));
     });
     const t = (m.blocks || []).filter(b => b.kind === 'text').map(b => b.text).join('\n');
     if (t) { const s = el('div'); s.textContent = t; bubble.appendChild(s); }
@@ -268,14 +324,14 @@
     const w = el('div', 'msg ' + m.role); w.dataset.id = m.id;
     if (m.role === 'user') { const b = el('div', 'bubble'); fillUser(b, m); w.appendChild(b); }
     else {
-      const av = el('div', 'av'); av.textContent = '⚡';
-      const col = el('div', 'col'); fillAssistant(col, m); w.appendChild(av); w.appendChild(col);
+      const col = el('div', 'col'); fillAssistant(col, m); w.appendChild(col);
     }
     return w;
   }
   function renderMsgs(force) {
     msgsEl.textContent = '';
     msgs.forEach(m => msgsEl.appendChild(buildMsgEl(m)));
+    msgsEl.appendChild(mateEl); mateSync(true);
     $('#empty-state').classList.toggle('hidden', msgs.length > 0);
     msgsEl.style.display = msgs.length === 0 ? 'none' : 'flex';
     scrollBottom(force);
@@ -290,27 +346,29 @@
       Object.keys(items).forEach(id => {
         const m2 = items[id];
         let w = msgsEl.querySelector('.msg[data-id="' + CSS.escape(id) + '"]');
-        if (!w) { w = buildMsgEl(m2); msgsEl.appendChild(w); }
+        if (!w) { w = buildMsgEl(m2); msgsEl.insertBefore(w, mateEl); }
         else if (m2.role === 'assistant') fillAssistant($('.col', w), m2);
         else fillUser($('.bubble', w), m2);
       });
       $('#empty-state').classList.toggle('hidden', msgs.length > 0);
       msgsEl.style.display = msgs.length === 0 ? 'none' : 'flex';
+      mateSync(false);
       scrollBottom(false);
     });
   }
 
   /* ---------- Envio ---------- */
-  function autosize() { const t = $('#input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 140) + 'px'; measure(); }
+  function syncSend() { $('#send-btn').disabled = !S.gen.running && !$('#input').value.trim() && !pending.length; }
+  function autosize() { const t = $('#input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 160) + 'px'; syncSend(); }
   $('#input').addEventListener('input', autosize);
   function renderPending() {
     const r = $('#attachments-row'); r.textContent = '';
     pending.forEach((f, i) => {
-      const c = el('span', 'achip', '<svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg><span>' + esc(f.name) + '</span>');
-      const x = el('button', '', '<svg class="icon icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>'); x.type = 'button'; x.addEventListener('click', () => { pending.splice(i, 1); renderPending(); });
+      const c = el('span', 'achip', ic('file') + '<span>' + esc(f.name) + '</span>');
+      const x = el('button', '', ic('x')); x.type = 'button'; x.addEventListener('click', () => { pending.splice(i, 1); renderPending(); });
       c.appendChild(x); r.appendChild(c);
     });
-    measure();
+    syncSend();
   }
   function send(textOverride) {
     if (S.gen.running) return;
@@ -337,7 +395,7 @@
   function askFolder() {
     openSheet({
       title: 'Onde guardar seus projetos?',
-      html: '<p>Escolha uma pasta do celular. Você poderá abrir e editar os arquivos pelo gerenciador de arquivos.</p><p style="margin-top:8px">Sem escolher, os arquivos ficam escondidos dentro do app.</p>',
+      html: '<p>Escolha uma pasta do celular para abrir os arquivos também pelo gerenciador. A pasta interna só pode ser vista por aqui.</p>',
       actions: [
         { label: 'Escolher pasta do celular', kind: 'primary', icon: 'folder', onClick: () => N.post({ a: 'pickFolder' }) },
         { label: 'Usar pasta interna do app', onClick: () => N.post({ a: 'useInternal' }) },
@@ -348,8 +406,8 @@
   function buildSugg(container) {
     container.textContent = '';
     SUGGESTIONS.forEach(s => {
-      const b = el('button', '', '<span class="e">' + esc(s.e) + '</span><span>' + esc(s.t) + '</span>'); b.type = 'button';
-      b.addEventListener('click', () => send(s.p)); container.appendChild(b);
+      const b = el('button', '', ic(s.e) + '<span>' + esc(s.t) + '</span>'); b.type = 'button';
+      b.addEventListener('click', () => { const t = $('#input'); t.value = s.p; autosize(); t.focus(); t.setSelectionRange(s.p.length, s.p.length); }); container.appendChild(b);
     });
   }
 
@@ -358,16 +416,11 @@
     const q = ($('#conv-search').value || '').toLowerCase();
     const list = $('#conv-list'); list.textContent = '';
     const items = S.convs.filter(c => !q || (c.name || '').toLowerCase().includes(q) || (c.preview || '').toLowerCase().includes(q));
-    if (!items.length) { list.appendChild(el('div', 'empty-s', q ? 'Nenhuma conversa encontrada.' : 'Nenhuma conversa ainda.<br>Toque em + para começar.')); return; }
+    if (!items.length) { list.appendChild(el('div', 'empty-s', q ? 'Nenhuma conversa encontrada.' : 'Nenhuma conversa ainda.')); return; }
     items.forEach(c => {
-      const b = el('button', 'citem' + (c.id === S.conv.id ? ' active' : ''),
-        '<span class="ci"><svg class="icon icon-md" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5z"/></svg></span><span class="ct"><b>' + esc(c.name) + '</b><span>' + esc(c.preview || 'Sem mensagens') + '</span></span><span class="cm">' + esc(ago(c.ts)) + '</span>');
+      const b = el('button', 'row' + (c.id === S.conv.id ? ' on' : ''), '<span class="rt"><b>' + esc(c.name) + '</b><small>' + esc(c.preview || 'Sem mensagens') + '</small></span><time>' + esc(ago(c.ts)) + '</time>');
       b.type = 'button';
-      let timer = 0;
-      b.addEventListener('click', () => { N.post({ a: 'openConv', id: c.id }); go('chat'); });
-      b.addEventListener('touchstart', () => { timer = setTimeout(() => { timer = 0; convMenu(c); }, 520); }, { passive: true });
-      ['touchend', 'touchmove', 'touchcancel'].forEach(ev => b.addEventListener(ev, () => { if (timer) clearTimeout(timer); timer = 0; }, { passive: true }));
-      b.addEventListener('contextmenu', e => { e.preventDefault(); convMenu(c); });
+      holdable(b, () => { N.post({ a: 'openConv', id: c.id }); go('chat'); }, () => convMenu(c));
       list.appendChild(b);
     });
   }
@@ -381,7 +434,7 @@
     });
   }
   $('#conv-search').addEventListener('input', renderConvs);
-  $('#conv-new').addEventListener('click', () => N.post({ a: 'newConv' }));
+  $('#conv-new').addEventListener('click', () => act('newChat'));
 
   /* ---------- Projetos ---------- */
   function renderProject() {
@@ -389,10 +442,10 @@
     const card = $('#proj-card');
     const title = f.kind === 'saf' ? (f.name || 'Pasta do celular') : f.kind === 'internal' ? 'Pasta interna do app' : 'Nenhuma pasta escolhida';
     const sub = f.kind === 'saf'
-      ? (s.state === 'syncing' ? 'Sincronizando com o Linux do app…' : s.state === 'error' ? 'Erro na última sincronização. Veja o relatório.' : s.last ? 'Sincronizado ' + ago(s.last) + (s.summary ? ' · ' + s.summary : '') : 'Ainda não sincronizado')
+      ? (s.state === 'syncing' ? 'Sincronizando com o Linux do app…' : s.state === 'error' ? 'Erro na última sincronização. Veja o relatório.' : s.last ? 'Sincronizado ' + (/ (min|h)$/.test(ago(s.last)) ? 'há ' : '') + ago(s.last) + (s.summary ? ' · ' + s.summary : '') : 'Ainda não sincronizado')
       : f.kind === 'internal' ? 'Os arquivos ficam só dentro do app. Escolha uma pasta do celular para acessá-los.'
         : 'Escolha onde guardar os projetos desta conversa.';
-    card.innerHTML = '<div class="pc"><span class="ico c-folder"><svg class="icon icon-md" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span><div class="pt"><b>' + esc(title) + '</b><span>' + esc(sub) + '</span></div></div>';
+    card.innerHTML = '<div class="row still">' + ic('folder') + '<span class="rt"><b>' + esc(title) + '</b><small>' + esc(sub) + '</small></span></div>';
     const btns = el('div', 'btns');
     const add = (label, cls, fn) => { const b = el('button', 'btn ' + cls, label); b.type = 'button'; b.addEventListener('click', fn); btns.appendChild(b); };
     add(f.kind === 'saf' ? 'Alterar pasta' : 'Escolher pasta', 'primary', () => N.post({ a: 'pickFolder' }));
@@ -411,7 +464,7 @@
     if (fs.error) { list.appendChild(el('div', 'empty-s', esc(fs.error))); return; }
     if (!fs.entries.length) { list.appendChild(el('div', 'empty-s', 'Esta pasta está vazia.<br>Peça à IA para criar um projeto!')); return; }
     fs.entries.forEach(e => {
-      const r = el('button', 'frow', '<span class="fi ' + (e.dir ? 'dir' : '') + '"><svg class="icon icon-md" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span><span class="ft"><b>' + esc(e.name) + '</b><span>' + (e.dir ? 'pasta' : sizeFmt(e.size || 0)) + ' · ' + esc(ago(e.mtime)) + '</span></span>');
+      const r = el('button', 'row', ic(e.dir ? 'folder' : 'file', e.dir ? 'acc' : 'dim') + '<span class="rt"><b>' + esc(e.name) + '</b><small>' + (e.dir ? 'Pasta' : sizeFmt(e.size || 0)) + ' · ' + esc(ago(e.mtime)) + '</small></span>' + (e.dir ? ic('next', 'dim') : ''));
       r.type = 'button';
       r.addEventListener('click', () => { const p = (fs.path ? fs.path + '/' : '') + e.name; if (e.dir) lsDir(p); else N.post({ a: 'cat', path: p }); });
       list.appendChild(r);
@@ -419,52 +472,36 @@
   }
   $('#fs-refresh').addEventListener('click', () => lsDir(fs.path));
 
-  /* ---------- Skills ---------- */
-  function renderSkills() {
-    const container = $('#skills-list'); container.textContent = '';
-    // Placeholder - será preenchido via backend
-    container.appendChild(el('div', 'empty-s', 'Carregando skills...'));
-    N.post({ a: 'listSkills' });
-  }
-
-  /* ---------- Plugins ---------- */
-  function renderPlugins() {
-    const container = $('#plugins-list'); container.textContent = '';
-    container.appendChild(el('div', 'empty-s', 'Carregando plugins...'));
-    N.post({ a: 'listPlugins' });
-  }
-
-  /* ---------- About ---------- */
-  function renderAbout() {
-    $('#about-version').textContent = 'Versão ' + S.version;
-  }
-
   /* ---------- Configurações ---------- */
+  const THEMES = [['auto', 'Sistema'], ['light', 'Claro'], ['dark', 'Escuro']];
+  function setting(key, value) { S.settings = Object.assign({}, S.settings, { [key]: value }); N.post({ a: 'setting', key, value }); renderChrome(); }
+  function modeNodes(box, after) {
+    const cur = (S.settings || {}).mode || 'auto'; box.textContent = '';
+    MODES.forEach(m => {
+      const b = el('button', 'row', '<span class="rt"><b>' + esc(m.t) + '</b><small>' + esc(m.d) + '</small></span>' + (cur === m.id ? ic('check', 'acc') : '')); b.type = 'button';
+      b.addEventListener('click', () => { setting('mode', m.id); if (after) after(); }); box.appendChild(b);
+    });
+    return box;
+  }
   function renderSettings() {
-    const seg = $('#mode-seg'); seg.textContent = '';
-    const cur = (S.settings || {}).mode || 'auto';
-    MODES.forEach(m => { const b = el('button', cur === m.id ? 'on' : '', esc(m.t)); b.type = 'button'; b.addEventListener('click', () => N.post({ a: 'setting', key: 'mode', value: m.id })); seg.appendChild(b); });
-    $('#mode-desc').textContent = (MODES.find(m => m.id === cur) || MODES[0]).d;
+    const seg = $('#theme-seg'), th = (S.settings || {}).theme || 'dark'; seg.textContent = '';
+    THEMES.forEach(([id, t]) => { const b = el('button', th === id ? 'on' : '', t); b.type = 'button'; b.addEventListener('click', () => setting('theme', id)); seg.appendChild(b); });
+    modeNodes($('#mode-list'));
     const [t, k] = srvText();
     $('#srv-title').textContent = t;
-    $('#srv-sub').textContent = S.server.state === 'READY' ? 'Funcionando em segundo plano neste aparelho' : (S.server.msg || 'Aguarde alguns instantes');
-    $('#srv-dot').className = 'ri ' + (k === 'ok' ? 'c-prov' : k === 'bad' ? 'c-login' : 'c-folder');
-    $('#theme-dark').checked = (S.settings.theme || 'dark') === 'dark';
-    $('#theme-light').checked = (S.settings.theme || 'auto') === 'light';
-    $('#theme-auto').checked = (S.settings.theme || 'auto') === 'auto';
+    $('#srv-sub').textContent = S.server.state === 'READY' ? 'Rodando neste aparelho' : (S.server.msg || 'Aguarde alguns instantes');
+    $('#srv-dot').className = k;
   }
-  $('#theme-dark').addEventListener('change', e => { if (e.target.checked) N.post({ a: 'setting', key: 'theme', value: 'dark' }); });
-  $('#theme-auto').addEventListener('change', e => { if (e.target.checked) N.post({ a: 'setting', key: 'theme', value: 'auto' }); });
-  $('#theme-light').addEventListener('change', e => { if (e.target.checked) N.post({ a: 'setting', key: 'theme', value: 'light' }); });
-  $('#sw-mascot').addEventListener('change', e => N.post({ a: 'setting', key: 'mascot', value: e.target.checked }));
+  $('#sw-mascot').addEventListener('change', e => { S.mascot = e.target.checked; N.post({ a: 'setting', key: 'mascot', value: S.mascot }); renderChrome(); });
+  $('#mode-chip').addEventListener('click', () => openSheet({ title: 'Permissões da IA', node: modeNodes(el('div'), closeSheet) }));
+  $('#chat-folder').addEventListener('click', () => { if (!S.conv.folder || S.conv.folder.kind === 'none') askFolder(); else go('projects'); });
 
   /* ---------- Ações dos botões data-act ---------- */
   function act(a) {
     switch (a) {
       case 'newChat': N.post({ a: 'newConv' }); go('chat'); break;
       case 'projects': go('projects'); break;
-      case 'skills': go('skills'); break;
-      case 'plugins': go('plugins'); break;
+      case 'chat': case 'convs': case 'settings': go(a); break;
       case 'admin': N.post({ a: 'admin' }); break;
       case 'login': N.post({ a: 'admin', focus: 'oauth' }); toast('Em "Provedores", escolha o provedor e toque em Conectar.'); break;
       case 'restartServer': N.post({ a: 'restartServer' }); toast('Reiniciando o assistente…'); break;
@@ -473,10 +510,8 @@
       case 'report': N.post({ a: 'report' }); break;
       case 'profile': promptSheet('Seu nome', S.user.name, 'Salvar', v => N.post({ a: 'profile', name: v.trim() })); break;
       case 'notices': showNotices(); break;
-      case 'personalize': go('settings'); closeUserMenu(); break;
-      case 'providers': N.post({ a: 'admin', focus: 'providers' }); closeUserMenu(); break;
-      case 'exit': confirmSheet('Sair do aplicativo?', 'Isso encerrará completamente o aplicativo, incluindo o servidor local e processos em segundo plano.', 'Sair', () => N.post({ a: 'exit' })); closeUserMenu(); break;
-      case 'about': go('about'); break;
+      case 'providers': N.post({ a: 'admin', focus: 'providers' }); break;
+      case 'exit': confirmSheet('Sair do aplicativo?', 'Isso encerrará completamente o aplicativo, incluindo o servidor local e processos em segundo plano.', 'Sair', () => N.post({ a: 'exit' })); break;
     }
   }
   document.addEventListener('click', e => {
@@ -485,19 +520,16 @@
     if (sidebar.contains(b)) closeSidebar();
     act(b.dataset.act);
   });
-  $('#avatar').addEventListener('click', () => act('profile'));
-  $('#bell').addEventListener('click', showNotices);
+  $('#bell').addEventListener('click', () => { closeSidebar(); showNotices(); });
   function showNotices() {
     const list = S.notices.slice().reverse();
     const html = list.length ? list.map(n => '<div class="nitem"><b>' + esc(n.text) + '</b><span>' + esc(ago(n.ts)) + '</span></div>').join('') : '<p>Nenhuma notificação por aqui.</p>';
     openSheet({ title: 'Notificações', html, actions: [list.length ? { label: 'Limpar', onClick: () => N.post({ a: 'clearNotices' }) } : null, { label: 'Fechar' }].filter(Boolean) });
     N.post({ a: 'readNotices' });
   }
-  $('#chat-back').addEventListener('click', () => go('convs'));
-  $('#chat-title-wrap').addEventListener('click', () => promptSheet('Renomear conversa', S.conv.name, 'Salvar', v => v.trim() && N.post({ a: 'renameConv', id: S.conv.id, name: v.trim() })));
   $('#chat-menu').addEventListener('click', () => openSheet({
     title: S.conv.name, actions: [
-      { label: 'Nova conversa', icon: 'plus', onClick: () => N.post({ a: 'newConv' }) },
+      { label: 'Renomear', icon: 'edit', onClick: () => promptSheet('Renomear conversa', S.conv.name, 'Salvar', v => v.trim() && N.post({ a: 'renameConv', id: S.conv.id, name: v.trim() })) },
       { label: 'Projetos e arquivos', icon: 'folder', onClick: () => go('projects') },
       { label: 'Sincronizar agora', icon: 'refresh', onClick: () => N.post({ a: 'syncNow' }) },
       { label: 'Excluir conversa', kind: 'danger', icon: 'trash', onClick: () => confirmSheet('Excluir conversa?', 'O histórico será apagado. Os arquivos da pasta não são removidos.', 'Excluir', () => N.post({ a: 'deleteConv', id: S.conv.id })) },
@@ -523,43 +555,16 @@
   $('#sidebar-toggle').addEventListener('click', toggleSidebar);
   sidebarOverlay.addEventListener('click', closeSidebar);
 
-  /* ---------- User Menu ---------- */
-  const userMenu = $('#user-menu');
-  const userMenuTrigger = $('#user-menu-trigger');
-  const userMenuBtn = $('#user-menu-btn');
-  let userMenuOpen = false;
-  function toggleUserMenu() {
-    userMenuOpen = !userMenuOpen;
-    userMenu.classList.toggle('open', userMenuOpen);
-  }
-  function closeUserMenu() {
-    userMenuOpen = false;
-    userMenu.classList.remove('open');
-  }
-  [userMenuTrigger, userMenuBtn].forEach(btn => btn?.addEventListener('click', e => { e.stopPropagation(); toggleUserMenu(); }));
-  document.addEventListener('click', () => closeUserMenu());
-  $$('#user-menu .dropdown-item').forEach(btn => {
-    btn.addEventListener('click', () => { if (btn.dataset.act) act(btn.dataset.act); });
-  });
-
   /* ---------- Navegação ---------- */
   function go(name) {
     view = name;
     $$('.view').forEach(v => v.classList.toggle('active', v.id === 'v-' + name));
-    const comp = name === 'chat';
-    document.body.classList.toggle('comp', comp);
-    document.body.classList.toggle('nocomp', !comp);
-    $('#input').placeholder = name === 'chat' ? 'Pergunte qualquer coisa…' : 'Digite sua mensagem aqui…';
-    measure();
-    if (name === 'chat') { renderChatHeader(); renderMsgs(true); }
+    if (name === 'chat') { renderChatHeader(); renderMsgs(true); wake(); if (!msgs.length) home.set('happy', 1500).act('wave'); }
     if (name === 'convs') renderConvs();
     if (name === 'projects') { renderProject(); lsDir(fs.path); }
     if (name === 'settings') renderSettings();
-    if (name === 'skills') renderSkills();
-    if (name === 'plugins') renderPlugins();
-    if (name === 'about') renderAbout();
-    if (name !== 'chat') closeSidebar();
-    const v = $('#v-' + name); if (v && name !== 'chat') v.scrollTop = 0;
+    closeSidebar();
+    const v = $('#v-' + name + ' .scroll'); if (v && name !== 'chat') v.scrollTop = 0;
   }
 
   /* ---------- API chamada pelo Android ---------- */
@@ -599,7 +604,7 @@
     back() {
       if ($('#sheet-backdrop').classList.contains('on')) { closeSheet(); return true; }
       if (S.busy) return true;
-      if (view === 'chat') { go('convs'); return true; }
+      if (sidebarOpen) { closeSidebar(); return true; }
       if (view !== 'chat') { go('chat'); return true; }
       return false;
     },
@@ -607,7 +612,7 @@
   };
 
   /* ---------- Inicialização ---------- */
-  buildSugg($('#sugg-home')); buildSugg($('#sugg-empty'));
+  buildSugg($('#sugg-home'));
   go('chat');
   renderPending();
   autosize();
