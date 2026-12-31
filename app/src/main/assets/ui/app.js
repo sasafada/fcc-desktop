@@ -23,10 +23,11 @@
   const sizeFmt = (n) => { if (n < 1024) return n + ' B'; if (n < 1048576) return (n / 1024).toFixed(1) + ' KB'; return (n / 1048576).toFixed(1) + ' MB'; };
   const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
   const ic = (n, c) => '<svg class="i ' + (c || '') + '"><use href="#' + n + '"/></svg>';
-  const SUGGESTIONS = [
-    { e: 'spark', t: 'Criar um site', p: 'Crie um site de uma página para ' },
-    { e: 'bug', t: 'Corrigir um erro', p: 'Encontre e corrija este erro no meu projeto: ' },
-    { e: 'code', t: 'Explicar o projeto', p: 'Explique o que faz o código desta pasta, arquivo por arquivo.' }];
+  const SUGG_VIDEO = { e: 'film', t: 'Criar um vídeo', fn: () => videoSheet() };
+  const SUGGESTIONS = {
+    chat: [SUGG_VIDEO, { e: 'edit', t: 'Escrever um texto', p: 'Escreva um texto sobre ' }, { e: 'search', t: 'Pesquisar um assunto', p: 'Pesquise na internet e me explique de forma simples: ' }],
+    code: [{ e: 'spark', t: 'Criar um site', p: 'Crie um site de uma página para ' }, { e: 'bug', t: 'Corrigir um erro', p: 'Encontre e corrija este erro no meu projeto: ' }, { e: 'code', t: 'Explicar o projeto', p: 'Explique o que faz o código desta pasta, arquivo por arquivo.' }, SUGG_VIDEO]
+  };
 
   /* ---------- Toast ---------- */
   function toast(t, type = 'info') {
@@ -52,7 +53,7 @@
     $('#sheet-backdrop').classList.add('on');
     if (o.focus) setTimeout(() => { const i = $(o.focus); if (i) { i.focus(); i.select && i.select(); } }, 120);
   }
-  function closeSheet() { $('#sheet-backdrop').classList.remove('on'); }
+  function closeSheet() { $('#sheet-backdrop').classList.remove('on'); $$('#sheet-body video').forEach(v => v.pause()); }
   $('.sheet-close').addEventListener('click', closeSheet);
   $('#sheet-backdrop').addEventListener('click', e => { if (e.target.id === 'sheet-backdrop') closeSheet(); });
 
@@ -72,15 +73,16 @@
   window.__posts = [];
   const N = {
     post(o) {
-      window.__posts.push(o);
-      try { window.AndroidBridge.post(JSON.stringify(o)); } catch (e) { /* sem Android (teste em navegador) */ }
-    }
+      window.__posts.push(o); if (window.__posts.length > 200) window.__posts.shift();
+      N.raw(o);
+    },
+    raw(o) { try { window.AndroidBridge.post(JSON.stringify(o)); } catch (e) { /* sem Android (teste em navegador) */ } }
   };
 
   /* ---------- Estado ---------- */
   const S = {
     version: '1.0', busy: null, user: { name: '' }, mascot: true,
-    conv: { id: '', name: 'Nova conversa', folder: { kind: 'none', name: '' }, sync: { state: 'idle', last: 0, summary: '' } },
+    conv: { id: '', name: 'Nova conversa', folder: { kind: 'none', name: '' }, sync: { state: 'idle', last: 0, summary: '' }, kind: 'code' },
     convs: [], server: { state: 'starting', port: 0, msg: '' }, gen: { running: false, convId: '' },
     notices: [], settings: { mode: 'auto', theme: 'dark' },
   };
@@ -175,7 +177,7 @@
     document.documentElement.dataset.theme = mode === 'light' || (mode === 'auto' && sysLight.matches) ? 'light' : 'dark';
   }
   function renderChatHeader() {
-    $('#chat-title').textContent = S.conv.name || 'Conversa';
+    renderKind();
     const st = (S.conv.sync || {}).state, none = !S.conv.folder || S.conv.folder.kind === 'none';
     const f = $('#chat-folder'); $('span', f).textContent = st === 'syncing' ? 'Sincronizando…' : folderText();
     f.className = 'chip' + (st === 'error' ? ' bad' : none ? ' ask' : '');
@@ -183,6 +185,39 @@
     const [t, k] = srvText(); $('#chat-server').textContent = t;
     const line = $('#srvline'); line.hidden = k === 'ok'; line.className = 'srvline ' + k;
   }
+
+  /* ---------- Chat | Code ---------- */
+  const kindOf = () => (S.conv.kind === 'chat' ? 'chat' : 'code');
+  let kindShown = '';
+  function renderKind() {
+    const k = kindOf();
+    $$('#kind button').forEach(b => { b.classList.toggle('on', b.dataset.kind === k); b.setAttribute('aria-pressed', b.dataset.kind === k); });
+    if (k === kindShown) return; kindShown = k;
+    document.body.classList.toggle('k-chat', k === 'chat');
+    $('#input').placeholder = k === 'chat' ? 'Pergunte qualquer coisa' : 'Peça algo para o seu projeto';
+    $('#ask').textContent = k === 'chat' ? 'Como posso ajudar?' : 'O que vamos criar?';
+    buildSugg($('#sugg-home'));
+  }
+  $$('#kind button').forEach(b => b.addEventListener('click', () => {
+    if (b.dataset.kind === kindOf()) return;
+    S.conv = Object.assign({}, S.conv, { kind: b.dataset.kind }); N.post({ a: 'kind', kind: b.dataset.kind }); renderChatHeader();
+    if (msgs.length) toast(kindOf() === 'chat' ? 'Chat: só conversa, sem mexer nos arquivos' : 'Code: a IA cria e edita arquivos');
+    else if (S.mascot) home.set('happy', 1100).act('nod');
+  }));
+
+  /* ---------- Vídeo ---------- */
+  function videoSheet() {
+    const box = el('div', '', '<label class="fl" for="vd-t">Sobre o que é o vídeo?</label><textarea id="vd-t" class="field" rows="3" placeholder="Ex.: promoção de pães da minha padaria, com preço e música alegre"></textarea><label class="fl">Formato</label><div class="seg" id="vd-f"></div><label class="fl">Duração</label><div class="seg" id="vd-d"></div>');
+    const pick = { f: 0, d: 1 }, F = [['Vertical', 'vertical (1080x1920)'], ['Quadrado', 'quadrado (1080x1080)'], ['Horizontal', 'horizontal (1920x1080)']], D = [['5 s', 5], ['10 s', 10], ['20 s', 20], ['30 s', 30]];
+    const seg = (sel, list, key) => { const g = $(sel, box); list.forEach((x, i) => { const b = el('button', i === pick[key] ? 'on' : '', x[0]); b.type = 'button'; b.addEventListener('click', () => { pick[key] = i; $$('button', g).forEach((q, k) => q.classList.toggle('on', k === i)); }); g.appendChild(b); }); };
+    seg('#vd-f', F, 'f'); seg('#vd-d', D, 'd');
+    openSheet({ title: 'Criar vídeo MP4', node: box, focus: '#vd-t', actions: [{ label: 'Criar vídeo', kind: 'primary', icon: 'film', keep: true, onClick: () => {
+      const t = $('#vd-t').value.trim(); if (!t) { toast('Conte sobre o que é o vídeo.'); $('#vd-t').focus(); return; }
+      if (S.gen.running) { toast('Aguarde a resposta terminar.'); return; }
+      closeSheet(); send('Crie um vídeo ' + F[pick.f][1] + ' de ' + D[pick.d][1] + ' segundos: ' + t);
+    } }] });
+  }
+  window.Video.init({ N, el, ic, esc, toast, size: sizeFmt, send: t => send(t), changed: () => scrollBottom(false) });
 
   /* ---------- Markdown / Código ---------- */
   const PURIFY = { FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select', 'iframe', 'object', 'embed', 'link', 'meta'], FORBID_ATTR: ['style', 'srcset'], ALLOW_DATA_ATTR: false };
@@ -296,9 +331,12 @@
   function fillAssistant(col, m) {
     const open = $$('.tool', col).map(t => t.classList.contains('open'));
     col.textContent = '';
-    let ti = 0;
+    let ti = 0, vi = 0;
     (m.blocks || []).forEach(b => {
-      if (b.kind === 'text') { if ((b.text || '').trim()) col.appendChild(mdNode(b.text)); }
+      if (b.kind === 'text') window.Video.split(b.text || '').forEach(p => {
+        if (p.code != null) { const n = vi++; col.appendChild(m.streaming ? window.Video.writing() : window.Video.card(S.conv.id, m.id, n, p.code)); }
+        else if (p.text.trim()) col.appendChild(mdNode(p.text));
+      });
       else if (b.kind === 'tool') { const t = toolNode(b); if (open[ti++] && b.output) t.classList.add('open'); col.appendChild(t); }
       else if (b.kind === 'error') col.appendChild(errNode(b));
     });
@@ -388,7 +426,9 @@
     if (t) send(t);
   }
   $('#send-btn').addEventListener('click', () => { if (S.gen.running) N.post({ a: 'stop' }); else send(); });
-  $('#attach-btn').addEventListener('click', () => N.post({ a: 'attach' }));
+  $('#attach-btn').addEventListener('click', () => openSheet({ title: 'Adicionar', actions: [
+    { label: 'Anexar foto ou arquivo', icon: 'file', onClick: () => N.post({ a: 'attach' }) },
+    { label: 'Criar vídeo MP4', icon: 'film', keep: true, onClick: () => videoSheet() }] }));
   $('#busy-retry').addEventListener('click', () => N.post({ a: 'retryExtract' }));
 
   /* ---------- Pasta / Sugestões ---------- */
@@ -405,9 +445,9 @@
   }
   function buildSugg(container) {
     container.textContent = '';
-    SUGGESTIONS.forEach(s => {
+    SUGGESTIONS[kindOf()].forEach(s => {
       const b = el('button', '', ic(s.e) + '<span>' + esc(s.t) + '</span>'); b.type = 'button';
-      b.addEventListener('click', () => { const t = $('#input'); t.value = s.p; autosize(); t.focus(); t.setSelectionRange(s.p.length, s.p.length); }); container.appendChild(b);
+      b.addEventListener('click', () => { if (s.fn) { s.fn(); return; } const t = $('#input'); t.value = s.p; autosize(); t.focus(); t.setSelectionRange(s.p.length, s.p.length); }); container.appendChild(b);
     });
   }
 
@@ -418,7 +458,7 @@
     const items = S.convs.filter(c => !q || (c.name || '').toLowerCase().includes(q) || (c.preview || '').toLowerCase().includes(q));
     if (!items.length) { list.appendChild(el('div', 'empty-s', q ? 'Nenhuma conversa encontrada.' : 'Nenhuma conversa ainda.')); return; }
     items.forEach(c => {
-      const b = el('button', 'row' + (c.id === S.conv.id ? ' on' : ''), '<span class="rt"><b>' + esc(c.name) + '</b><small>' + esc(c.preview || 'Sem mensagens') + '</small></span><time>' + esc(ago(c.ts)) + '</time>');
+      const b = el('button', 'row' + (c.id === S.conv.id ? ' on' : ''), ic(c.kind === 'chat' ? 'msgs' : 'code') + '<span class="rt"><b>' + esc(c.name) + '</b><small>' + esc(c.preview || 'Sem mensagens') + '</small></span><time>' + esc(ago(c.ts)) + '</time>');
       b.type = 'button';
       holdable(b, () => { N.post({ a: 'openConv', id: c.id }); go('chat'); }, () => convMenu(c));
       list.appendChild(b);
@@ -466,9 +506,15 @@
     fs.entries.forEach(e => {
       const r = el('button', 'row', ic(e.dir ? 'folder' : 'file', e.dir ? 'acc' : 'dim') + '<span class="rt"><b>' + esc(e.name) + '</b><small>' + (e.dir ? 'Pasta' : sizeFmt(e.size || 0)) + ' · ' + esc(ago(e.mtime)) + '</small></span>' + (e.dir ? ic('next', 'dim') : ''));
       r.type = 'button';
-      r.addEventListener('click', () => { const p = (fs.path ? fs.path + '/' : '') + e.name; if (e.dir) lsDir(p); else N.post({ a: 'cat', path: p }); });
+      r.addEventListener('click', () => { const p = (fs.path ? fs.path + '/' : '') + e.name; if (e.dir) lsDir(p); else if (/\.mp4$/i.test(e.name)) openVideo(p); else N.post({ a: 'cat', path: p }); });
       list.appendChild(r);
     });
+  }
+  async function openVideo(p) {
+    const conv = S.conv.id, node = await window.Video.open(conv, p); if (!node) return;
+    openSheet({ title: p.split('/').pop(), node, actions: [
+      { label: 'Salvar na galeria', kind: 'primary', icon: 'down2', keep: true, onClick: () => N.post({ a: 'videoExport', conv, path: p, share: false }) },
+      { label: 'Compartilhar', icon: 'share', keep: true, onClick: () => N.post({ a: 'videoExport', conv, path: p, share: true }) }] });
   }
   $('#fs-refresh').addEventListener('click', () => lsDir(fs.path));
 
@@ -510,7 +556,7 @@
       case 'report': N.post({ a: 'report' }); break;
       case 'profile': promptSheet('Seu nome', S.user.name, 'Salvar', v => N.post({ a: 'profile', name: v.trim() })); break;
       case 'notices': showNotices(); break;
-      case 'license': openSheet({ title: 'Sobre e licenças', html: '<p>Este app usa e modifica o <b>Free Claude Code</b>, copyright © 2026 Ali Khokhar, sob a licença AGPL-3.0, sem garantia. A aparência do painel de provedores foi alterada. O código deste app está aberto no GitHub.</p>', actions: [
+      case 'license': openSheet({ title: 'Sobre e licenças', html: '<p>Este app usa e modifica o <b>Free Claude Code</b>, copyright © 2026 Ali Khokhar, sob a licença AGPL-3.0, sem garantia. Os vídeos usam o mp4-muxer (MIT). A aparência do painel de provedores foi alterada. O código deste app está aberto no GitHub.</p>', actions: [
         { label: 'Código deste app', onClick: () => N.post({ a: 'open', url: 'https://github.com/sasafada/fcc-desktop' }) },
         { label: 'Projeto original', onClick: () => N.post({ a: 'open', url: 'https://github.com/Alishahryar1/free-claude-code' }) },
         { label: 'Texto da licença', onClick: () => N.post({ a: 'open', url: 'https://www.gnu.org/licenses/agpl-3.0.html' }) }] }); break;
@@ -578,7 +624,7 @@
       Object.assign(S, p);
       renderChrome();
       if (S.conv.id && S.conv.id !== prevId) { askedFolder[S.conv.id] = askedFolder[S.conv.id] || false; }
-      if (S.conv.id && (S.conv.folder || {}).kind === 'none' && !askedFolder[S.conv.id] && !S.busy && !$('#sheet-backdrop').classList.contains('on')) {
+      if (S.conv.id && kindOf() === 'code' && (S.conv.folder || {}).kind === 'none' && !askedFolder[S.conv.id] && !S.busy && !$('#sheet-backdrop').classList.contains('on')) {
         askedFolder[S.conv.id] = true; askFolder();
       }
       if (prevFolder !== (S.conv.folder || {}).kind && view === 'projects') lsDir(fs.path);
@@ -587,7 +633,9 @@
     msg(convId, m) {
       if (convId !== S.conv.id) return;
       const i = msgs.findIndex(x => x.id === m.id);
+      const live = i >= 0 && msgs[i].streaming;
       if (i < 0) msgs.push(m); else msgs[i] = m;
+      if (live && !m.streaming) window.Video.auto(convId, m);
       updateMsgDom(m);
     },
     toast,
@@ -603,6 +651,8 @@
       const pre = el('pre'); pre.textContent = data.text + (data.truncated ? '\n\n… (arquivo cortado)' : '');
       openSheet({ title: name, node: pre, actions: [{ label: 'Copiar conteúdo', icon: 'copy', keep: true, onClick: () => { N.post({ a: 'copy', text: data.text }); toast('Copiado'); } }, { label: 'Fechar' }] });
     },
+    stat(conv, path, size) { window.Video.stat(conv, path, size); },
+    videoSaved(conv, path, err) { window.Video.saved(conv, path, err); if (view === 'projects') lsDir(fs.path); },
     report(text) { const pre = el('pre'); pre.textContent = text; openSheet({ title: 'Relatório da sincronização', node: pre, actions: [{ label: 'Fechar' }] }); },
     log(title, text) { const pre = el('pre'); pre.textContent = text; openSheet({ title, node: pre, actions: [{ label: 'Fechar' }] }); },
     back() {
@@ -616,7 +666,6 @@
   };
 
   /* ---------- Inicialização ---------- */
-  buildSugg($('#sugg-home'));
   go('chat');
   renderPending();
   autosize();

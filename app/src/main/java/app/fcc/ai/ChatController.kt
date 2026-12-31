@@ -24,6 +24,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
         fun openUrl(url: String)
         fun copy(text: String)
         fun retryExtraction()
+        fun exportVideo(file: File, share: Boolean)
     }
 
     private class Turn(val runner: ClaudeRunner?, val msg: Message, val builder: MessageBuilder) { @Volatile var stopRequested = false }
@@ -37,6 +38,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
     private val turns = HashMap<String, Turn>()
     private val syncInfo = HashMap<String, SyncInfo>()
     private val syncPool = Executors.newSingleThreadExecutor()
+    private val filePool = Executors.newSingleThreadExecutor()
     private val lastSyncAt = HashMap<String, Long>()
     private val notices = ArrayList<Map<String, Any?>>()
     private var busy: Map<String, Any?>? = null
@@ -79,10 +81,17 @@ class ChatController(private val ctx: Context, private val host: Host) {
             "ready" -> pushAll()
             "send" -> send((m["text"] as? String).orEmpty(), (m["files"] as? List<Any?>).orEmpty().mapNotNull { it as? Map<String, Any?> })
             "stop" -> stop(store.active().id)
-            "newConv" -> { val c = store.add(""); store.setActive(c.id); pushAll(); host.js("FCC.go('chat')") }
+            "newConv" -> { val c = store.add("", prefs.getString("kind", "code") ?: "code"); store.setActive(c.id); pushAll(); host.js("FCC.go('chat')") }
             "openConv" -> (m["id"] as? String)?.let { openConv(it) }
             "renameConv" -> { val c = store.find(m["id"] as? String ?: ""); val n = (m["name"] as? String)?.trim().orEmpty(); if (c != null && n.isNotEmpty()) { c.name = n.take(80); store.save(); pushState() } }
             "deleteConv" -> (m["id"] as? String)?.let { deleteConv(it) }
+            "kind" -> { val k = if (m["kind"] == "chat") "chat" else "code"; store.active().kind = k; store.save(); prefs.edit().putString("kind", k).apply(); pushState() }
+            "stat" -> videoStat(m["conv"] as? String ?: "", m["path"] as? String ?: "")
+            "videoPart" -> filePool.execute { videoPart(m) }
+            "videoExport" -> {
+                val f = resolveIn(m["conv"] as? String ?: "", m["path"] as? String ?: "")
+                if (f != null && f.isFile && f.name.endsWith(".mp4", true)) host.exportVideo(f, m["share"] == true) else toast("Não encontrei o arquivo do vídeo.")
+            }
             "pickFolder" -> host.pickFolder(store.active().id)
             "useInternal" -> useInternal(store.active())
             "syncNow" -> syncManual(store.active())
@@ -105,7 +114,8 @@ class ChatController(private val ctx: Context, private val host: Host) {
     }
 
     // ------------------------------------------------------------------ conversas
-    private fun configured(c: Conversation) = c.treeUri != null || c.internal
+    /** No Chat não há projeto: não precisa escolher pasta. */
+    private fun configured(c: Conversation) = c.kind == "chat" || c.treeUri != null || c.internal
 
     private fun msgsOf(id: String): MutableList<Message> = cache.getOrPut(id) { chats.load(id) }
 
@@ -186,7 +196,8 @@ class ChatController(private val ctx: Context, private val host: Host) {
                     finishTurn(c, am, turn, null); return@Thread
                 }
                 // 2) traz para o Linux o que mudou na pasta do Android
-                if (c.treeUri != null) {
+                val chat = c.kind == "chat"
+                if (c.treeUri != null && !chat) {
                     note(c.id, am, "Sincronizando arquivos da pasta…", "wait")
                     val rep = Workspace.sync(ctx, c)
                     lastSyncAt[c.id] = System.currentTimeMillis()
@@ -200,8 +211,14 @@ class ChatController(private val ctx: Context, private val host: Host) {
                 val mode = prefs.getString("mode", "auto") ?: "auto"
                 val inner = ArrayList<String>()
                 inner += listOf("/root/.local/bin/fcc-claude", "-p", "--output-format", "stream-json", "--verbose",
-                    "--include-partial-messages", "--permission-mode", mode,
-                    "--append-system-prompt", SYSTEM_HINT)
+                    "--include-partial-messages",
+                    // sem isto o Claude Code repetiria a 1ª instrução da conversa mesmo depois de alternar Chat/Code
+                    "--system-prompt-snapshot", "off")
+                val video = if (Prompts.wantsVideo(prompt) || msgsOf(c.id).any { it.role == "assistant" && it.plainText().contains("```video") }) "\n\n" + Prompts.VIDEO else ""
+                // Chat: instrução curta e poucas ferramentas = resposta mais rápida e nada é alterado nos arquivos
+                inner += if (chat) listOf("--permission-mode", "default", "--tools", "Read,WebSearch,WebFetch", "--strict-mcp-config",
+                    "--allowedTools", "WebSearch,WebFetch", "--system-prompt", Prompts.chat() + video)
+                else listOf("--permission-mode", mode, "--append-system-prompt", Prompts.CODE + video)
                 c.claudeSession?.let { inner += listOf("--resume", it) }
                 inner += listOf("--", prompt)
                 val guestEnv = arrayListOf("HOST=127.0.0.1", "PORT=${FccServer.port}", "IS_SANDBOX=1")
@@ -262,7 +279,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
             turns.remove(c.id)
             try { chats.save(c.id, msgsOf(c.id)) } catch (_: Exception) {}
             pushMsg(c.id, am); pushState()
-            if (c.treeUri != null) syncQuiet(c)                 // devolve para a pasta do Android o que a IA mudou
+            if (c.treeUri != null && c.kind != "chat") syncQuiet(c)   // devolve para a pasta do Android o que a IA mudou
         }
     }
 
@@ -351,8 +368,11 @@ class ChatController(private val ctx: Context, private val host: Host) {
     }
 
     // ------------------------------------------------------------------ arquivos (navegador e anexos)
-    private fun resolveInWorkspace(rel: String): File? {
-        val base = Workspace.dir(ctx, store.active().id).canonicalFile
+    private fun resolveInWorkspace(rel: String): File? = resolveIn(store.active().id, rel)
+
+    private fun resolveIn(convId: String, rel: String): File? {
+        if (store.find(convId) == null) return null
+        val base = Workspace.dir(ctx, convId).canonicalFile
         val f = File(base, rel).canonicalFile
         return if (f.path == base.path || f.path.startsWith(base.path + File.separator)) f else null
     }
@@ -379,6 +399,33 @@ class ChatController(private val ctx: Context, private val host: Host) {
             val truncated = bytes.size > max
             reply(mapOf("text" to String(bytes, 0, minOf(bytes.size, max), Charsets.UTF_8), "truncated" to truncated))
         } catch (e: Exception) { reply(mapOf("error" to "Não foi possível ler: ${e.message}")) }
+    }
+
+    // ------------------------------------------------------------------ vídeos
+    /** Arquivo da pasta da conversa pedido pela interface em /ws/{conversa}/{caminho} (vídeo pronto, foto para a cena). */
+    fun workspaceFile(convId: String, rel: String): File? = try { resolveIn(convId, rel)?.takeIf { it.isFile } } catch (_: Exception) { null }
+
+    private fun videoStat(conv: String, path: String) {
+        val size = workspaceFile(conv, path)?.length() ?: -1L
+        host.js("FCC.stat(${MiniJson.stringify(conv)}, ${MiniJson.stringify(path)}, $size)")
+    }
+
+    /** O MP4 é gravado pela interface e chega em pedaços; só vira arquivo da conversa quando está completo. */
+    private fun videoPart(m: Map<String, Any?>) {
+        val conv = m["conv"] as? String ?: return; val path = m["path"] as? String ?: return
+        val reply: (String?) -> Unit = { err -> host.js("FCC.videoSaved(${MiniJson.stringify(conv)}, ${MiniJson.stringify(path)}, ${MiniJson.stringify(err)})") }
+        val tmp = File(ctx.cacheDir, "video.part")
+        try {
+            val first = (m["i"] as? Number)?.toInt() == 0
+            java.io.FileOutputStream(tmp, !first).use { it.write(android.util.Base64.decode(m["data"] as? String ?: "", android.util.Base64.DEFAULT)) }
+            if (m["last"] != true) return
+            val target = resolveIn(conv, path)?.takeIf { path.startsWith("videos/") && path.endsWith(".mp4") } ?: throw java.io.IOException("destino inválido")
+            if (tmp.length() != (m["size"] as? Number)?.toLong()) throw java.io.IOException("arquivo incompleto")
+            target.parentFile?.mkdirs()
+            tmp.copyTo(target, overwrite = true); tmp.delete()
+            reply(null)
+            store.find(conv)?.let { c -> if (c.treeUri != null) ui.post { syncQuiet(c) } }
+        } catch (e: Exception) { tmp.delete(); reply(e.message ?: "erro ao gravar") }
     }
 
     /** Copia os arquivos escolhidos para <workspace>/anexos e devolve os nomes à interface. */
@@ -449,7 +496,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
     private fun preview(id: String): Pair<String, Long> {
         val l = msgsOf(id)
         val last = l.lastOrNull { it.plainText().isNotBlank() } ?: return "" to (store.find(id)?.createdAt ?: 0L)
-        return last.plainText().replace(Regex("\\s+"), " ").take(90) to last.ts
+        return last.plainText().replace(Regex("```video[\\s\\S]*?(\n```|$)"), "[vídeo]").replace(Regex("\\s+"), " ").take(90) to last.ts
     }
 
     private fun stateMap(): Map<String, Any?> {
@@ -462,14 +509,14 @@ class ChatController(private val ctx: Context, private val host: Host) {
         val si = syncInfo[c.id]
         val convs = store.items.map { x ->
             val (p, ts) = preview(x.id)
-            linkedMapOf("id" to x.id, "name" to x.name, "preview" to p, "ts" to ts,
+            linkedMapOf("id" to x.id, "name" to x.name, "preview" to p, "ts" to ts, "kind" to x.kind,
                 "folderKind" to if (x.treeUri != null) "saf" else if (x.internal) "internal" else "none")
         }.sortedByDescending { (it["ts"] as? Long) ?: 0L }
         return linkedMapOf(
             "version" to versionName(), "busy" to busy,
             "user" to mapOf("name" to (prefs.getString("user", "") ?: "")),
             "mascot" to prefs.getBoolean("mascot", true),
-            "conv" to mapOf("id" to c.id, "name" to c.name, "folder" to folder,
+            "conv" to mapOf("id" to c.id, "name" to c.name, "kind" to c.kind, "folder" to folder,
                 "sync" to mapOf("state" to (si?.state ?: "idle"), "last" to (si?.last ?: 0L), "summary" to (si?.summary ?: ""))),
             "convs" to convs,
             "server" to mapOf("state" to FccServer.state.name, "port" to FccServer.port, "msg" to FccServer.lastError.take(160)),
@@ -492,10 +539,4 @@ class ChatController(private val ctx: Context, private val host: Host) {
     }
 
     fun pushAll() { pushState(); pushMessages(store.active().id) }
-
-    companion object {
-        private const val SYSTEM_HINT =
-            "O usuário está em um aplicativo Android de chat. Os arquivos do projeto ficam na pasta de trabalho atual (/workspace). " +
-            "Responda em português do Brasil, de forma clara e direta, e não mencione detalhes internos do ambiente Linux."
-    }
 }

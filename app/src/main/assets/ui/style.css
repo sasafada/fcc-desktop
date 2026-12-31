@@ -36,6 +36,17 @@ textarea:focus-visible,input:focus-visible { outline:none; }
 .sugg { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; } .sugg button { display:flex; align-items:center; gap:8px; min-height:44px; padding:0 14px; border:1px solid var(--line); border-radius:12px; font-size:15px; color:var(--tx2); }
 .sugg .i { width:19px; height:19px; } .sugg button:active { background:var(--raise); }
 
+/* Chat | Code */
+#kind { display:flex; gap:2px; margin:0 auto 0 48px; padding:3px; border-radius:12px; background:var(--card); border:1px solid var(--line); } #kind button { min-width:68px; height:36px; padding:0 12px; border-radius:9px; font-size:15px; font-weight:500; color:var(--tx2); } #kind .on { background:var(--raise); color:var(--tx); }
+body.k-chat #chat-folder,body.k-chat #mode-chip { display:none; } #send-btn { margin-left:auto; } #mode-chip + #send-btn { margin-left:0; } body.k-chat #mode-chip + #send-btn { margin-left:auto; }
+@media (max-width:350px) { #kind { margin-left:0; } #kind button { min-width:56px; padding:0 8px; } }
+
+/* vídeo */
+.vcard { width:100%; max-width:420px; border:1px solid var(--line); border-radius:16px; background:var(--card); overflow:hidden; } .vcard video { display:block; width:100%; max-height:52vh; background:#000; }
+.v-head { display:flex; align-items:center; gap:12px; padding:12px 14px; } .v-head .rt b { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; } .vcard .btns { margin:0; padding:0 14px 14px; } .v-bar { height:6px; margin:0 14px 14px; border-radius:3px; background:var(--raise); overflow:hidden; } .v-bar i { display:block; height:100%; width:0; border-radius:3px; background:var(--accent); }
+.v-err { padding:0 14px 12px; font-size:15px; color:var(--bad); overflow-wrap:anywhere; } #sheet-body .vcard { max-width:none; border:0; background:none; border-radius:12px; }
+#sheet-body label.fl { display:block; margin:14px 0 6px; font-size:14px; } #sheet-body textarea.field { height:auto; padding:12px 14px; resize:none; color:var(--tx); } #sheet-body .seg { margin:0; } #sheet-body .seg button { color:var(--tx2); } #sheet-body .seg .on { color:var(--tx); }
+
 /* mensagens */
 #messages { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; display:none; flex-direction:column; gap:22px; padding:12px 18px 24px; }
 .msg { max-width:720px; width:100%; margin:0 auto; } .msg.user { display:flex; justify-content:flex-end; }

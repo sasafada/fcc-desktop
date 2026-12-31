@@ -60,6 +60,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
     companion object {
         private const val REQ_TREE = 41
         private const val REQ_FILE = 42
+        private const val REQ_SAVE = 43
         private const val UI_URL = "https://appassets.androidplatform.net/assets/ui/index.html"
         private const val UI_HOST = "appassets.androidplatform.net"
     }
@@ -71,6 +72,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
     private lateinit var web: WebView
     private lateinit var controller: ChatController
     private var pickingFor: String? = null
+    private var savingVideo: Pair<java.io.File, Boolean>? = null
+    private val exported = HashMap<String, Uri>()
 
     // painel de provedores (Admin do FCC)
     private var adminOverlay: LinearLayout? = null
@@ -167,7 +170,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
             settings.setSupportZoom(false)
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-                    loader.shouldInterceptRequest(request.url)
+                    if (request.url.host == UI_HOST && request.url.path?.startsWith("/ws/") == true) workspaceResponse(request.url)
+                    else loader.shouldInterceptRequest(request.url)
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val u = request.url
                     if (u.host == UI_HOST) return false
@@ -181,7 +185,59 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         web.loadUrl(UI_URL)
     }
 
+    /** Entrega à interface um arquivo da pasta da conversa: /ws/{conversa}/{caminho}. */
+    private fun workspaceResponse(u: Uri): WebResourceResponse {
+        val seg = u.pathSegments                                  // já decodificados: ws, conversa, pastas…, arquivo
+        val f = if (seg.size >= 3) controller.workspaceFile(seg[1], seg.drop(2).joinToString("/")) else null
+        if (f == null) return WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), "".byteInputStream())
+        val type = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "application/octet-stream"
+        return WebResourceResponse(type, null, 200, "OK", mapOf("Cache-Control" to "no-store"), f.inputStream())
+    }
+
     // ================================================================ ChatController.Host
+    /** Salva o MP4 na galeria (Filmes/FCC). Android 9 ou anterior: o usuário escolhe onde. */
+    override fun exportVideo(file: java.io.File, share: Boolean) {
+        val key = "${file.path}:${file.lastModified()}"
+        exported[key]?.let { u -> if (share) { shareVideo(u); return } }
+        if (Build.VERSION.SDK_INT < 29) {
+            savingVideo = file to share
+            val i = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/mp4").putExtra(Intent.EXTRA_TITLE, file.name)
+            try { startActivityForResult(i, REQ_SAVE) } catch (_: Exception) { Toast.makeText(this, "Este aparelho não tem seletor de arquivos.", Toast.LENGTH_LONG).show() }
+            return
+        }
+        Thread {
+            var uri: Uri? = null
+            try {
+                val v = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+                    put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Movies/FCC")
+                    put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                uri = contentResolver.insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v) ?: throw java.io.IOException("a galeria recusou o arquivo")
+                copyTo(file, uri)
+                v.clear(); v.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+                contentResolver.update(uri, v, null, null)
+                val done: Uri = uri
+                ui.post { exported[key] = done; if (share) shareVideo(done) else Toast.makeText(this, "Salvo na galeria, em Filmes/FCC", Toast.LENGTH_LONG).show() }
+            } catch (e: Exception) {
+                uri?.let { try { contentResolver.delete(it, null, null) } catch (_: Exception) {} }
+                ui.post { Toast.makeText(this, "Não foi possível salvar: ${e.message}", Toast.LENGTH_LONG).show() }
+            }
+        }.start()
+    }
+
+    private fun copyTo(file: java.io.File, uri: Uri) {
+        val out = contentResolver.openOutputStream(uri) ?: throw java.io.IOException("sem acesso ao destino")
+        out.use { o -> file.inputStream().use { it.copyTo(o) } }
+    }
+
+    private fun shareVideo(uri: Uri) {
+        val i = Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        i.clipData = ClipData.newRawUri("video", uri)
+        try { startActivity(Intent.createChooser(i, "Compartilhar vídeo")) } catch (_: Exception) { Toast.makeText(this, "Nenhum app para compartilhar.", Toast.LENGTH_LONG).show() }
+    }
+
     override fun js(code: String) {
         if (Looper.myLooper() == Looper.getMainLooper()) web.evaluateJavascript(code, null)
         else ui.post { web.evaluateJavascript(code, null) }
@@ -209,6 +265,14 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         if (resultCode != RESULT_OK || data == null) return
         when (requestCode) {
             REQ_TREE -> { val id = pickingFor; pickingFor = null; if (id != null) controller.onFolderPicked(id, data.data) }
+            REQ_SAVE -> {
+                val (f, share) = savingVideo ?: return; savingVideo = null
+                val u = data.data ?: return
+                Thread {
+                    val err = try { copyTo(f, u); null } catch (e: Exception) { e.message ?: "erro" }
+                    ui.post { if (err != null) Toast.makeText(this, "Não foi possível salvar: $err", Toast.LENGTH_LONG).show() else if (share) shareVideo(u) else Toast.makeText(this, "Vídeo salvo", Toast.LENGTH_LONG).show() }
+                }.start()
+            }
             REQ_FILE -> {
                 val uris = ArrayList<Uri>()
                 data.data?.let { uris.add(it) }

@@ -15,6 +15,7 @@ data class Conversation(
     var internal: Boolean = false,      // escolheu usar só a pasta interna do app (sem sincronizar)
     var treeName: String? = null,       // nome exibido da pasta escolhida
     var claudeSession: String? = null,  // id da sessão do Claude Code (para --resume)
+    var kind: String = "code",          // "code" (mexe em arquivos) | "chat" (só conversa)
 )
 
 /** Persistência simples (JSON em filesDir) das conversas e de qual está ativa. */
@@ -39,7 +40,8 @@ class ConversationStore(private val ctx: Context) {
                         o.optLong("created", System.currentTimeMillis()),
                         o.optBoolean("internal", false),
                         if (o.isNull("treeName")) null else o.optString("treeName").ifEmpty { null },
-                        if (o.isNull("session")) null else o.optString("session").ifEmpty { null }))
+                        if (o.isNull("session")) null else o.optString("session").ifEmpty { null },
+                        if (o.optString("kind") == "chat") "chat" else "code"))
                 }
             }
         } catch (_: Exception) { items.clear() }
@@ -52,8 +54,8 @@ class ConversationStore(private val ctx: Context) {
     fun active(): Conversation = items.first { it.id == activeId }
     fun find(id: String): Conversation? = items.firstOrNull { it.id == id }
 
-    fun add(name: String): Conversation {
-        val c = newConversation(name.ifBlank { "Conversa ${items.size + 1}" })
+    fun add(name: String, kind: String = "code"): Conversation {
+        val c = newConversation(name.ifBlank { "Conversa ${items.size + 1}" }).also { it.kind = kind }
         items.add(c); save(); return c
     }
 
@@ -72,7 +74,7 @@ class ConversationStore(private val ctx: Context) {
             arr.put(JSONObject().put("id", it.id).put("name", it.name)
                 .put("tree", it.treeUri ?: JSONObject.NULL).put("created", it.createdAt)
                 .put("internal", it.internal).put("treeName", it.treeName ?: JSONObject.NULL)
-                .put("session", it.claudeSession ?: JSONObject.NULL))
+                .put("session", it.claudeSession ?: JSONObject.NULL).put("kind", it.kind))
         }
         val tmp = File(ctx.filesDir, "conversations.json.tmp")
         tmp.writeText(JSONObject().put("active", activeId).put("items", arr).toString())
