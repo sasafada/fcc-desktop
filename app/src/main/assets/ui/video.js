@@ -61,13 +61,13 @@
   function clipOf(bl, p) { return new Promise((ok, no) => { const v = document.createElement('video'), u = URL.createObjectURL(bl); v.muted = true; v.playsInline = true; v.preload = 'auto'; const t = setTimeout(() => no(new Error('O vídeo demorou para abrir: ' + p)), 20000); v.onloadeddata = () => { clearTimeout(t); ok({ v, u, dur: v.duration || 0 }); }; v.onerror = () => { clearTimeout(t); no(new Error('Este celular não consegue abrir o vídeo: ' + p)); }; v.src = u; }); }
   function frameAt(c, t) { return new Promise(ok => { const v = c.v; let done = false; const grab = async () => { if (done) return; done = true; clearTimeout(z); v.onseeked = null; try { const m = Math.max(v.videoWidth, v.videoHeight), k = Math.min(1, 1920 / m); ok(await createImageBitmap(v, { resizeWidth: Math.round(v.videoWidth * k), resizeHeight: Math.round(v.videoHeight * k) })); } catch (e) { ok(null); } }; const z = setTimeout(grab, 3000); if (Math.abs(v.currentTime - t) < .004) { grab(); return; } v.onseeked = grab; v.currentTime = t; }); }
   const said = new Map(), waitTts = new Map(); let ttsId = 0;
-  function speak(text, rate) { const k = rate + '|' + text; if (!said.has(k)) said.set(k, new Promise(r => { const id = 't' + (++ttsId); const z = setTimeout(() => { waitTts.delete(id); r(null); }, 40000); waitTts.set(id, async b64 => { clearTimeout(z); waitTts.delete(id); if (!b64) { said.delete(k); r(null); return; } const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); r(await oneAudio(u.buffer)); }); H.N.raw({ a: 'tts', id, text, rate }); })); return said.get(k); }
+  function speak({ text, rate, pitch }) { const k = rate + '|' + pitch + '|' + text; if (!said.has(k)) said.set(k, new Promise(r => { const id = 't' + (++ttsId); const z = setTimeout(() => { waitTts.delete(id); r(null); }, 40000); waitTts.set(id, async b64 => { clearTimeout(z); waitTts.delete(id); if (!b64) { said.delete(k); r(null); return; } const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); r(await oneAudio(u.buffer)); }); H.N.raw({ a: 'tts', id, text, rate, pitch }); })); return said.get(k); }
   async function gather(r, d, tick) {
     const j = r.j, images = {}, clips = {}, audio = {}; r.clips = {};
     for (const [n, p] of Object.entries(d.named || {})) { tick('Abrindo fotos…'); images[n] = await picture(j.conv, p); }
     for (const [p, kind] of Object.entries(d.media || {})) { tick('Abrindo ' + p.split('/').pop() + '…'); if (kind === 'image') images[p] = await picture(j.conv, p); else { const bl = await wsBlob(j.conv, p), c = await clipOf(bl, p); r.clips[p] = c; clips[p] = { dur: c.dur }; const a = await oneAudio(await bl.arrayBuffer()); if (a) audio[p] = a; } }
     if (d.music) { tick('Abrindo a música…'); const a = await oneAudio(await (await wsBlob(j.conv, d.music)).arrayBuffer()); if (!a) throw new Error('Não consegui abrir a música: ' + d.music); audio[d.music] = a; }
-    const voice = []; for (let i = 0; i < d.say.length; i++) { if (d.say[i]) tick('Gravando a narração…'); const p = d.say[i] ? await speak(d.say[i], d.rate) : null; voice.push(p ? new Float32Array(p) : null); }
+    const voice = []; for (let i = 0; i < d.say.length; i++) { tick('Gravando as vozes… ' + (i + 1) + '/' + d.say.length); const p = await speak(d.say[i]); voice.push(p ? new Float32Array(p) : null); }
     return { images, clips, audio, voice };
   }
 
@@ -77,7 +77,7 @@
     set(j, 'run', { pct: 0 });
     const bad = (err, scene) => { if (running !== r) return; finish(() => set(j, 'err', { err, scene: !!scene })); if (scene && j.auto) { j.auto = false; H.autofix(j.conv, err); } };
     try {
-      if (!base) { const [m, w, font] = await Promise.all([get('vendor/mp4-muxer.js', 'text'), Promise.all([get('video-kit.js', 'text'), get('video-worker.js', 'text')]).then(x => x.join('\n;')), get('fonts/figtree.woff2', 'arrayBuffer')]); base = { src: m + '\n;' + w + '\n;', font }; }
+      if (!base) { const [m, w, font] = await Promise.all([get('vendor/mp4-muxer.js', 'text'), Promise.all([get('video-toon.js', 'text'), get('video-kit.js', 'text'), get('video-worker.js', 'text')]).then(x => x.join('\n;')), get('fonts/figtree.woff2', 'arrayBuffer')]); base = { src: m + '\n;' + w + '\n;', font }; }
       if (running !== r) return;
       const off = base.src.split('\n').length;
       r.u = URL.createObjectURL(new Blob([base.src, '(function(){\n', j.code, '\n})();\n;__start();'], { type: 'text/javascript' }));

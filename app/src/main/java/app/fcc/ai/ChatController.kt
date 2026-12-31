@@ -24,7 +24,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
         fun openUrl(url: String)
         fun copy(text: String)
         fun retryExtraction()
-        fun speak(id: String, text: String, rate: Float)
+        fun speak(id: String, text: String, rate: Float, pitch: Float)
         fun exportVideo(file: File, share: Boolean)
     }
 
@@ -39,6 +39,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
     private val turns = HashMap<String, Turn>()
     private val syncInfo = HashMap<String, SyncInfo>()
     private val syncPool = Executors.newSingleThreadExecutor()
+    private val modelPool = Executors.newSingleThreadExecutor()
     private val filePool = Executors.newSingleThreadExecutor()
     private val lastSyncAt = HashMap<String, Long>()
     private val notices = ArrayList<Map<String, Any?>>()
@@ -76,6 +77,27 @@ class ChatController(private val ctx: Context, private val host: Host) {
         filePool.execute { val m = ProviderCheck.check(FccServer.port).model; if (m.isNotEmpty() && m != model) { model = m; ui.post { pushState() } } }
     }
 
+    private fun loadModels(refresh: Boolean) {
+        val reply: (Map<String, Any?>) -> Unit = { host.js("FCC.models(${MiniJson.stringify(it)})") }
+        if (FccServer.state != FccServer.State.READY) { reply(mapOf("error" to "O assistente ainda está iniciando. Aguarde alguns segundos.")); return }
+        modelPool.execute {
+            try {
+                val r = FccApi.models(FccServer.port, refresh)
+                (r["default"] as? String)?.takeIf { it.isNotEmpty() }?.let { model = it }
+                reply(r)
+            } catch (e: Exception) { reply(mapOf("error" to "Não consegui carregar os modelos: ${e.message}")) }
+        }
+    }
+
+    private fun addKey(field: String, value: String, name: String) {
+        if (field.isEmpty() || value.isEmpty()) return
+        modelPool.execute {
+            val err = try { FccApi.addKey(FccServer.port, field, value) } catch (e: Exception) { "Não consegui salvar a chave: ${e.message}" }
+            host.js("FCC.keySaved(${MiniJson.stringify(name)}, ${MiniJson.stringify(err)})")
+            if (err == null) loadModels(true)
+        }
+    }
+
     fun shutdown() {
         turns.values.forEach { it.runner?.stop() }
         FccServer.listener = null
@@ -105,7 +127,10 @@ class ChatController(private val ctx: Context, private val host: Host) {
             "syncNow" -> syncManual(store.active())
             "report" -> showReport(store.active())
             "admin" -> host.openAdmin(if (m["focus"] == "models") "/model_config" else "")
-            "tts" -> host.speak(m["id"] as? String ?: "", (m["text"] as? String ?: "").take(3000), (m["rate"] as? Number)?.toFloat() ?: 1f)
+            "models" -> loadModels(m["refresh"] == true)
+            "pickModel" -> { val k = if (m["kind"] == "chat") "chat" else "code"; prefs.edit().putString("model_$k", (m["id"] as? String).orEmpty()).apply(); pushState() }
+            "addKey" -> addKey(m["key"] as? String ?: "", (m["value"] as? String).orEmpty().trim(), m["name"] as? String ?: "")
+            "tts" -> host.speak(m["id"] as? String ?: "", (m["text"] as? String ?: "").take(3000), (m["rate"] as? Number)?.toFloat() ?: 1f, (m["pitch"] as? Number)?.toFloat() ?: 1f)
             "restartServer" -> FccServer.restart(ctx)
             "terminal" -> host.openTerminal()
             "serverLog" -> showServerLog()
@@ -199,8 +224,9 @@ class ChatController(private val ctx: Context, private val host: Host) {
                     note(c.id, am, "", "")
                 }
                 // 1b) o provedor do modelo padrão está configurado? (evita 10 tentativas silenciosas)
-                val pc = ProviderCheck.check(FccServer.port)
-                if (pc.model.isNotEmpty()) model = pc.model
+                val chosen = prefs.getString("model_${c.kind}", "").orEmpty()
+                val pc = ProviderCheck.check(FccServer.port, chosen)
+                if (chosen.isEmpty() && pc.model.isNotEmpty()) model = pc.model
                 if (!pc.ready) {
                     synchronized(am) { am.blocks.add(Block("error", text = pc.message)) }
                     finishTurn(c, am, turn, null); return@Thread
@@ -230,6 +256,11 @@ class ChatController(private val ctx: Context, private val host: Host) {
                 inner += if (chat) listOf("--permission-mode", "default", "--tools", "Read,WebSearch,WebFetch", "--strict-mcp-config",
                     "--allowedTools", "WebSearch,WebFetch", "--system-prompt", Prompts.chat(level) + video)
                 else listOf("--permission-mode", mode, "--append-system-prompt", Prompts.code(level) + video)
+                // modelo próprio do Chat ou do Code: vai em cada pedido, sem mudar a configuração geral do FCC
+                if (chosen.isNotEmpty()) {
+                    val id = "anthropic/$chosen"
+                    inner += listOf("--model", id, "--settings", MiniJson.stringify(mapOf("env" to listOf("HAIKU", "SONNET", "OPUS").associate { "ANTHROPIC_DEFAULT_${it}_MODEL" to id })))
+                }
                 c.claudeSession?.let { inner += listOf("--resume", it) }
                 inner += listOf("--", prompt)
                 val guestEnv = arrayListOf("HOST=127.0.0.1", "PORT=${FccServer.port}", "IS_SANDBOX=1")
@@ -536,6 +567,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
             "gen" to mapOf("running" to turns.containsKey(c.id), "convId" to if (turns.containsKey(c.id)) c.id else ""),
             "notices" to notices,
             "model" to model,
+            "picked" to mapOf("chat" to prefs.getString("model_chat", "").orEmpty(), "code" to prefs.getString("model_code", "").orEmpty()),
             "settings" to mapOf("level" to (prefs.getString("level", "high") ?: "high"), "mode" to (prefs.getString("mode", "auto") ?: "auto"), "theme" to (prefs.getString("theme", "auto") ?: "auto")),
             "mascot" to prefs.getBoolean("mascot", true),
         )

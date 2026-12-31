@@ -72,7 +72,7 @@ self.VideoKit = (function () {
           if (fx.includes('glow') || fx.includes('neon')) { c.shadowColor = w.hi ? hi : it.glow || P.a; c.shadowBlur = q.s * .35; }
           else if (fx.includes('shadow') || it.onMedia) { c.shadowColor = 'rgba(0,0,0,.55)'; c.shadowBlur = q.s * .14; c.shadowOffsetY = q.s * .05; }
           if (fx.includes('3d')) { c.fillStyle = rgba(P.bg2, 1); for (let z = 7; z > 0; z--) c.fillText(s, X + z * q.s * .011, z * q.s * .011); }
-          if (fx.includes('outline')) { c.lineJoin = 'round'; c.lineWidth = q.s * .14; c.strokeStyle = it.stroke || '#000'; c.strokeText(s, X, 0); }
+          if (fx.includes('outline')) { c.lineJoin = 'round'; c.lineWidth = q.s * .14; c.strokeStyle = it.stroke || '#000'; c.lineWidth = q.s * (it.stroke ? .24 : .14); c.strokeText(s, X, 0); }
           if (C) c.fillStyle = C; else { const g = c.createLinearGradient(x - q.w / 2 - xx - w.w / 2, 0, x + q.w / 2 - xx - w.w / 2, 0); col.forEach((z, m) => g.addColorStop(m / Math.max(1, col.length - 1), z)); c.fillStyle = g; }
           if (fx.includes('hollow')) { c.lineWidth = q.s * .035; c.strokeStyle = C || col[0]; c.strokeText(s, X, 0); } else c.fillText(s, X, 0);
           if (fx.includes('glitch') && Math.sin(t * 17) > .55) { c.globalAlpha *= .75; c.globalCompositeOperation = 'screen'; c.fillStyle = '#ff0050'; c.fillText(s, X - q.s * .05, 0); c.fillStyle = '#00e5ff'; c.fillText(s, X + q.s * .05, q.s * .02); }
@@ -160,9 +160,10 @@ self.VideoKit = (function () {
   function drawScene(c, e, sc, t) {
     const { w, h, U } = e; c.save(); const cam = sc.camera || {}, z = Array.isArray(cam.zoom) ? lerp(n(cam.zoom[0], 1), n(cam.zoom[1], 1.1), io(clamp(t / sc.dur))) : n(cam.zoom, 1), beat = cam.beat ? 1 + e.beat() * .035 : 1, hand = cam.shake === true ? 1 : n(cam.shake, 0);
     const move = k => { c.translate(w / 2, h / 2); if (cam.rotate) c.rotate(lerp(0, n(cam.rotate, 0), t / sc.dur) * Math.PI / 180 * k); const q = 1 + (z * beat - 1) * k; c.scale(q, q); if (hand) c.translate((Math.sin(t * 7.3) + Math.sin(t * 13.1)) * 6 * U * hand * k, (Math.cos(t * 6.1) + Math.sin(t * 11.7)) * 6 * U * hand * k); if (cam.pan) c.translate(-n(arr(cam.pan)[0], 0) * w * (t / sc.dur) * k, -n(arr(cam.pan)[1], 0) * h * (t / sc.dur) * k); c.translate(-w / 2, -h / 2); };
-    c.save(); move(1); if (z * beat < 1 || hand || cam.pan || cam.rotate) { c.translate(w / 2, h / 2); c.scale(1.12, 1.12); c.translate(-w / 2, -h / 2); } background(c, e, sc, t); c.restore();
-    c.save(); move(.45);
-    const media = !!(sc.bg && sc.bg.src), items = sc.items; items.forEach(it => { it.onMedia = media; });
+    if (sc.toon) { self.Toon.draw(c, e, sc, t, { z: z * beat, focus: cam.focus, dx: (hand ? (Math.sin(t * 7.3) + Math.sin(t * 13.1)) * 9 * U * hand : 0) - n(arr(cam.pan)[0], 0) * w * t / sc.dur, dy: hand ? (Math.cos(t * 6.1) + Math.sin(t * 11.7)) * 9 * U * hand : 0 }); }
+    else { c.save(); move(1); if (z * beat < 1 || hand || cam.pan || cam.rotate) { c.translate(w / 2, h / 2); c.scale(1.12, 1.12); c.translate(-w / 2, -h / 2); } background(c, e, sc, t); c.restore(); }
+    c.save(); if (!sc.toon) move(.45);
+    const media = !!(sc.toon || sc.bg && sc.bg.src), items = sc.items; items.forEach(it => { it.onMedia = media; });
     const flow = items.filter(it => !OVER[it.type] && it.y == null), top = sc.captions ? .08 : .07, bot = sc.captions ? .74 : .93, room = (bot - top) * h, gap = n(sc.gap, 44) * U;
     if (!sc._m) { let k = 1; for (let i = 0; i < 12; i++) { sc._m = new Map(); items.forEach(it => { if (!OVER[it.type]) sc._m.set(it, measure(c, e, it, k, h * .7)); }); const tot = flow.reduce((a, it) => a + sc._m.get(it).h + (sc._m.get(it).xh || 0), 0) + gap * Math.max(0, flow.length - 1); sc._tot = tot; if (tot <= room) break; k *= .9; } }
     let y = sc.align === 'top' ? top * h : sc.align === 'bottom' ? bot * h - sc._tot : (top + bot) / 2 * h - sc._tot / 2;
@@ -181,8 +182,8 @@ self.VideoKit = (function () {
   }
   /* legenda da narração: poucas palavras por vez, a atual em destaque */
   function captions(c, e, sc, t) {
-    const L = sc.voiceDur || sc.dur, w = sc.capWords, tot = sc.capLen; let acc = 0, k = -1; const p = clamp((t - .15) / L) * tot; if (t < .15 || t > L + .5) return; for (let i = 0; i < w.length; i++) { acc += w[i].length + 1; if (p <= acc) { k = i; break; } } if (k < 0) k = w.length - 1; const g = Math.floor(k / 4) * 4;
-    const it = { type: 'title', text: w.slice(g, g + 4).map((x, i) => (g + i === k ? '*' + x + '*' : x)).join(' '), fx: ['outline'], color: '#fff', accent: '#ffd83d' }, q = layoutText(c, e, it, 74 * e.U, e.w * .86, e.h * .16); drawText(c, e, it, q, e.w / 2, e.h * .84, 9, sc.P);
+    const q0 = (sc.speech || []).find((x, i) => t >= x.start && t < (sc.speech[i + 1] ? Math.min(sc.speech[i + 1].start, x.start + x.dur + .3) : x.start + x.dur + .3)); if (!q0) return; const w = q0.words, tot = q0.len, G = sc.toon ? 3 : 4; let acc = 0, k = -1; const p = clamp((t - q0.start) / q0.dur) * tot; for (let i = 0; i < w.length; i++) { acc += w[i].length + 1; if (p <= acc) { k = i; break; } } if (k < 0) k = w.length - 1; const g = Math.floor(k / G) * G;
+    const it = { type: 'title', text: w.slice(g, g + G).map((x, i) => (!sc.toon && g + i === k ? '*' + x + '*' : x)).join(' '), fx: ['outline'], color: '#fff', accent: '#ffd83d', stroke: sc.toon ? '#1d1430' : '#000', weight: 900 }, q = layoutText(c, e, it, (sc.toon ? 104 : 74) * e.U, e.w * .84, e.h * .16); c.save(); c.translate(e.w / 2, e.h * (sc.toon ? (e.h > e.w ? .72 : .86) : .84)); if (sc.toon) { const age = (p - w.slice(0, g).reduce((a, x) => a + x.length + 1, 0)) / tot * q0.dur, z = .82 + .18 * back(clamp(age / .16)); c.scale(z, z); } drawText(c, e, it, q, 0, 0, 9, sc.P); c.restore();
   }
 
   /* ---------- transições entre duas camadas prontas ---------- */
@@ -213,7 +214,7 @@ self.VideoKit = (function () {
     if (has('leak')) { c.globalCompositeOperation = 'screen'; blob(c, W * (.5 + .7 * Math.sin(t * .5)), H * .1, W * .8, '#ff7a2f', .35); blob(c, W * (.5 - .7 * Math.sin(t * .4)), H * .95, W * .7, '#ff2f7a', .25); c.globalCompositeOperation = 'source-over'; }
     if (has('glitch') && Math.sin(t * 2.7) > .86) { const f = Math.floor(t * 20); for (let i = 0; i < 8; i++) { const y = Math.floor(rnd(i + f) * H), hh = Math.max(2, Math.floor(rnd(i + f + 9) * H * .05)); c.drawImage(c.canvas, 0, y, W, hh, (rnd(i + f + 4) - .5) * W * .12, y, W, hh); } }
     if (has('beat')) { const b = e.beat(); if (b > .02) { c.fillStyle = 'rgba(255,255,255,' + b * .12 + ')'; c.fillRect(0, 0, W, H); } }
-    if (has('vignette') || has('cinema')) { const g = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * .35, W / 2, H / 2, Math.hypot(W, H) * .56); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,' + (lum(sc.P.bg) > .55 ? .1 : .45) + ')'); c.fillStyle = g; c.fillRect(0, 0, W, H); }
+    if (has('vignette') || has('cinema')) { const g = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * .35, W / 2, H / 2, Math.hypot(W, H) * .56); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,' + (sc.toon ? .2 : lum(sc.P.bg) > .55 ? .1 : .45) + ')'); c.fillStyle = g; c.fillRect(0, 0, W, H); }
     if (has('scanlines') || has('vhs')) { c.fillStyle = 'rgba(0,0,0,.18)'; for (let y = (t * 60) % (8 * U); y < H; y += 8 * U) c.fillRect(0, y, W, 3 * U); }
     if ((has('grain') || has('vhs') || has('cinema')) && grain) { const f = Math.floor(t * 24); c.globalAlpha = .07; const ox = -Math.floor(rnd(f) * 256), oy = -Math.floor(rnd(f + 5) * 256); for (let y = oy; y < H; y += 512) for (let x = ox; x < W; x += 512) c.drawImage(grain, x, y, 512, 512); c.globalAlpha = 1; }
     if (has('letterbox') || has('cinema') && W > H) { c.fillStyle = '#000'; const b = H * (W > H ? .11 : .07); c.fillRect(0, 0, W, b); c.fillRect(0, H - b, W, b); }
@@ -224,10 +225,12 @@ self.VideoKit = (function () {
   const isClip = p => /\.(mp4|mov|webm|mkv|3gp|m4v)$/i.test(p || '');
   const AUTO_T = ['whip', 'zoom', 'slide', 'circle', 'wipe', 'flash', 'push', 'glitch'];
   function prepare(spec) {
+    const castMap = {};
     const glob = palette(spec.palette || spec.colors); let list = arr(spec.scenes).filter(x => x && typeof x === 'object');
     return list.slice(0, 60).map((s, i) => {
       const sc = { P: s.palette || s.colors ? palette(s.palette || s.colors) : glob, bg: s.bg || s.background || (spec.bg ? spec.bg : ['aurora', 'particles', 'rays', 'waves', 'bokeh'][i % 5]), camera: s.camera === undefined ? { zoom: [1, 1.08] } : s.camera || {}, align: s.align, gap: s.gap, draw: typeof s.draw === 'function' ? s.draw : null, fx: arr(s.fx), say: String(s.say || s.narration || '').trim(), sfx: s.sfx, dur: clamp(n(s.dur, n(s.duration, 3)), .3, 60), audio: s.audio };
       const tr = typeof s.transition === 'object' && s.transition ? s.transition : { type: s.transition }; sc.tr = i ? tr.type || tr.name || (spec.transition || AUTO_T[(i - 1) % AUTO_T.length]) : 'cut'; sc.trDur = sc.tr === 'cut' || sc.tr === 'none' ? 0 : clamp(n(tr.dur, .5), .1, 1.5);
+      if (self.Toon && (s.actors || s.characters || s.set || s.place || s.lines || s.dialogue)) { sc.toon = self.Toon.prepare(s, spec, castMap); sc.bg = null; sc.align = sc.align || 'top'; if (!s.palette && !spec.palette) sc.P = palette(['#1d1430', '#3a2466', '#ffd83d', '#ff8fb3', '#ffffff']); if (i && !s.transition && !spec.transition) { sc.tr = ['cut', 'fade', 'cut', 'slide'][i % 4]; sc.trDur = sc.tr === 'cut' ? 0 : .4; } }
       if (sc.bg && typeof sc.bg === 'object') { sc.bg = { ...sc.bg }; if (sc.bg.image || sc.bg.clip) sc.bg.src = sc.bg.image || sc.bg.clip; } else if (typeof sc.bg === 'string' && /\.\w{3,4}$/.test(sc.bg)) sc.bg = { src: sc.bg };
       let raw = arr(s.items || s.elements || s.layers); if (!raw.length && (s.title || s.text)) raw = [s.title && { type: 'title', text: s.title }, (s.subtitle || s.text) && { type: 'subtitle', text: s.subtitle || s.text }].filter(Boolean);
       sc.items = raw.filter(Boolean).slice(0, 24).map((x, k) => { const it = typeof x === 'object' ? { ...x } : { type: 'text', text: x }; let ty = String(it.type || (it.src ? (isClip(it.src) ? 'clip' : 'image') : 'text')).toLowerCase(); ty = ALIAS[ty] || ty; if (ty === 'image' && isClip(it.src)) ty = 'clip'; if (!TEXTY[ty] && !OVER[ty] && !{ counter: 1, list: 1, image: 1, clip: 1, bars: 1, line: 1, chart: 1, pie: 1, donut: 1, ring: 1, emoji: 1, shape: 1, code: 1, card: 1 }[ty]) ty = 'text'; it.type = ty; if (TEXTY[ty] && it.text == null) it.text = it.title || it.content || it.label || '';

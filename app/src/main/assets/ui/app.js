@@ -188,22 +188,50 @@
 
   /* ---------- Modelo e esforço ---------- */
   const LEVELS = [['low', 'Rápido', 'Responde logo. Bom para perguntas simples.'], ['high', 'Caprichado', 'Pensa antes, revisa e entrega completo.'], ['max', 'Máximo', 'Compara caminhos e se corrige. Demora e gasta mais.']];
-  const modelName = () => String(S.model || '').split('/').pop().replace(/:.*$/, '').replace(/^(nvidia|meta|openai|google)[-_.]/i, '');
+  const shortName = id => String(id || '').split('/').pop().replace(/:.*$/, '').replace(/^(nvidia|meta|openai|google)[-_.]/i, '');
+  const picked = k => ((S.picked || {})[k] || S.model || '');
+  const modelName = k => shortName(picked(k || kindOf()));
   function levelNodes(box) {
     const cur = (S.settings || {}).level || 'high'; box.textContent = '';
     const seg = el('div', 'seg'), tip = el('p', 'tip', (LEVELS.find(l => l[0] === cur) || LEVELS[1])[2]);
     LEVELS.forEach(([id, t]) => { const b = el('button', id === cur ? 'on' : '', t); b.type = 'button'; b.addEventListener('click', () => { setting('level', id); levelNodes(box); }); seg.appendChild(b); });
     box.append(seg, tip); return box;
   }
-  function modelRow() {
-    const b = el('button', 'row', ic('plug') + '<span class="rt"><b>' + esc(modelName() || 'Escolher modelo') + '</b><small>' + (S.model ? 'Provedor: ' + esc(String(S.model).split('/')[0]) + ' · toque para trocar' : 'Toque para escolher') + '</small></span>' + ic('next', 'dim'));
-    b.type = 'button'; b.addEventListener('click', () => { closeSheet(); N.post({ a: 'admin', focus: 'models' }); }); return b;
+  /* lista de modelos dentro do app; Chat e Code têm escolhas separadas */
+  let cat = null, catErr = '', catBusy = false, sheetKind = 'chat', drawModels = null;
+  const STRONG = /opus|sonnet|fable|gpt-5|gemini.*pro|deepseek-(v|r)\d|kimi-k|glm-\d|qwen3.*(coder|max|235b|397b)|ultra|grok-4|minimax-m|mistral-large/i;
+  function askModels(refresh) { catBusy = true; catErr = ''; if (drawModels) drawModels(); N.post({ a: 'models', refresh: !!refresh }); }
+  function modelSheet(kind) {
+    sheetKind = kind || kindOf(); let all = false;
+    const box = el('div', 'brain'), seg = el('div', 'seg'), find = el('label', 'find', ic('search', 'dim') + '<input type="search" placeholder="Buscar modelo" autocomplete="off">'), list = el('div', 'mlist'), q = $('input', find);
+    const tabs = () => { seg.textContent = ''; [['chat', 'Chat'], ['code', 'Code']].forEach(([id, t]) => { const b = el('button', id === sheetKind ? 'on' : '', t); b.type = 'button'; b.addEventListener('click', () => { sheetKind = id; tabs(); draw(); }); seg.appendChild(b); }); };
+    const head = t => list.appendChild(el('h4', '', esc(t)));
+    const item = m => { const on = picked(sheetKind) === m.id, b = el('button', 'row' + (on ? ' on' : ''), '<span class="rt"><b>' + esc(m.name) + '</b><small>' + esc(m.provider) + '</small></span>' + (on ? ic('check', 'acc') : '')); b.type = 'button'; b.addEventListener('click', () => { S.picked = Object.assign({}, S.picked, { [sheetKind]: m.id }); N.post({ a: 'pickModel', kind: sheetKind, id: m.id }); closeSheet(); renderChrome(); toast((sheetKind === 'chat' ? 'Chat' : 'Code') + ' agora usa ' + shortName(m.id)); }); list.appendChild(b); };
+    function draw() {
+      list.textContent = ''; const s = q.value.trim().toLowerCase(), M = ((cat && cat.models) || []).filter(m => m.ready !== false), hit = M.filter(m => !s || (m.id + ' ' + m.name + ' ' + m.provider).toLowerCase().includes(s));
+      if (catBusy && !M.length) { list.appendChild(el('p', 'tip', '<i class="spin"></i> Carregando modelos…')); return; }
+      if (catErr) list.appendChild(el('p', 'tip', esc(catErr)));
+      if (!M.length) { list.appendChild(el('p', 'tip', 'Nenhum modelo ainda. Conecte um provedor com a chave de API dele e os modelos aparecem aqui.')); return; }
+      if (!hit.length) { list.appendChild(el('p', 'tip', 'Nenhum modelo com esse nome.')); return; }
+      const cur = hit.find(m => m.id === picked(sheetKind)), strong = s ? [] : hit.filter(m => STRONG.test(m.id) && m !== cur).slice(0, 6); if (cur) { head('Em uso'); item(cur); } if (strong.length) { head('Mais capazes'); strong.forEach(item); }
+      const rest = hit.filter(m => m !== cur && !strong.includes(m)), cap = s || all ? 200 : 25; let prov = ''; rest.sort((x, y) => x.provider.localeCompare(y.provider) || x.name.localeCompare(y.name)).slice(0, cap).forEach(m => { if (m.provider !== prov) { prov = m.provider; head(prov); } item(m); });
+      if (rest.length > cap) { const b = el('button', 'btn block', 'Mostrar mais ' + (rest.length - cap)); b.type = 'button'; b.addEventListener('click', () => { all = true; draw(); }); list.appendChild(b); }
+    }
+    drawModels = () => { if (box.isConnected) draw(); }; q.addEventListener('input', draw); tabs();
+    const tools = el('div', 'btns'), add = (t, i, fn) => { const b = el('button', 'btn', ic(i) + t); b.type = 'button'; b.addEventListener('click', fn); tools.appendChild(b); }; add('Conectar', 'plug', connectSheet); add('Atualizar', 'refresh', () => askModels(true));
+    const eff = el('div'); levelNodes(eff); box.append(seg, el('h4', '', 'Esforço'), eff, find, list, tools);
+    openSheet({ title: 'Escolher modelo', node: box }); askModels(false); draw();
   }
-  function brainSheet() {
-    const box = el('div', 'brain'), h = t => el('h4', '', t);
-    box.append(h('Modelo de IA'), modelRow(), el('p', 'tip', 'É o que mais muda a qualidade. Modelos maiores escrevem melhor e montam vídeos mais ricos.'), h('Esforço'), levelNodes(el('div')));
-    if (kindOf() === 'code') box.append(h('Permissões'), modeNodes(el('div'), closeSheet));
-    openSheet({ title: 'Inteligência', node: box });
+  function connectSheet() {
+    const box = el('div', 'brain'), find = el('label', 'find', ic('search', 'dim') + '<input type="search" placeholder="Buscar provedor" autocomplete="off">'), list = el('div', 'mlist'), q = $('input', find);
+    const draw = () => { list.textContent = ''; const P = (cat && cat.providers) || [], s = q.value.trim().toLowerCase(); if (!P.length) { list.appendChild(el('p', 'tip', catErr ? esc(catErr) : '<i class="spin"></i> Carregando…')); return; }
+      const TOP = ['anthropic', 'openai', 'github_copilot', 'openai_api', 'google', 'gemini', 'open_router', 'groq', 'nvidia_nim'], rank = p => { const i = TOP.indexOf(p.id); return (p.ready ? 0 : 100) + (i < 0 ? 50 : i); };
+      P.filter(p => p.kind !== 'other' && (!s || p.name.toLowerCase().includes(s))).sort((x, y) => rank(x) - rank(y) || x.name.localeCompare(y.name)).forEach(p => { const b = el('button', 'row', '<span class="rt"><b>' + esc(p.name) + '</b><small>' + (p.ready ? 'Conectado' : p.kind === 'account' ? 'Entrar com a conta' : 'Usar chave de API') + '</small></span>' + (p.ready ? ic('check', 'acc') : ic('next', 'dim'))); b.type = 'button'; b.addEventListener('click', () => { if (p.kind === 'account') { closeSheet(); N.post({ a: 'admin' }); } else keySheet(p); }); list.appendChild(b); }); };
+    drawModels = () => { if (box.isConnected) draw(); }; q.addEventListener('input', draw); box.append(find, list); openSheet({ title: 'Conectar provedor', node: box }); if (!cat) askModels(false); draw();
+  }
+  function keySheet(p) {
+    const box = el('div', '', '<p>Cole a chave de API de ' + esc(p.name) + '. Ela fica guardada só neste celular.</p><input id="k-input" class="field" type="password" placeholder="Cole a chave aqui" autocomplete="off" style="margin-top:12px">');
+    openSheet({ title: p.name, node: box, focus: '#k-input', actions: [{ label: 'Salvar chave', kind: 'primary', keep: true, onClick: () => { const v = $('#k-input').value.trim(); if (!v) { toast('Cole a chave primeiro.'); return; } $('#sheet-actions .btn').disabled = true; $('#sheet-actions .btn').textContent = 'Conferindo…'; N.raw({ a: 'addKey', key: p.key, name: p.name, value: v }); } }, p.link ? { label: 'Onde pegar a chave', keep: true, onClick: () => N.post({ a: 'open', url: p.link }) } : null, { label: 'Voltar', keep: true, onClick: connectSheet }].filter(Boolean) });
   }
 
   /* ---------- Chat | Code ---------- */
@@ -227,14 +255,14 @@
 
   /* ---------- Vídeo ---------- */
   function videoSheet() {
-    const box = el('div', '', '<label class="fl" for="vd-t">Sobre o que é o vídeo?</label><textarea id="vd-t" class="field" rows="3" placeholder="Ex.: promoção de pães da minha padaria. Quanto mais detalhes (preço, público, estilo), melhor"></textarea><label class="fl">Formato</label><div class="seg" id="vd-f"></div><label class="fl">Duração</label><div class="seg" id="vd-d"></div><label class="fl">Voz</label><div class="seg" id="vd-v"></div>');
-    const pick = { f: 0, d: 1, v: 0 }, F = [['Vertical', 'vertical (1080x1920)'], ['Quadrado', 'quadrado (1080x1080)'], ['Horizontal', 'horizontal (1920x1080)']], D = [['10 s', 10], ['20 s', 20], ['40 s', 40], ['60 s', 60]], V = [['Só música', ''], ['Com narração', ', com narração e legendas']];
+    const box = el('div', '', '<label class="fl" for="vd-t">Sobre o que é o vídeo?</label><textarea id="vd-t" class="field" rows="3" placeholder="Ex.: numa cidade onde todos são fiéis, um rapaz descobre um segredo. Quanto mais detalhes, melhor"></textarea><label class="fl">Estilo</label><div class="seg" id="vd-s"></div><label class="fl">Formato</label><div class="seg" id="vd-f"></div><label class="fl">Duração</label><div class="seg" id="vd-d"></div><label class="fl">Voz</label><div class="seg" id="vd-v"></div>');
+    const pick = { f: 0, d: 2, v: 0, s: 0 }, F = [['Vertical', 'vertical (1080x1920)'], ['Quadrado', 'quadrado (1080x1080)'], ['Horizontal', 'horizontal (1920x1080)']], D = [['10 s', 10], ['20 s', 20], ['40 s', 40], ['60 s', 60]], V = [['Com vozes', ', com narração e falas'], ['Só música', ', sem vozes, só com música e textos']], ST = [['Desenho animado', 'em desenho animado com personagens, cenários e história'], ['Textos e gráficos', 'com textos animados e gráficos']];
     const seg = (sel, list, key) => { const g = $(sel, box); list.forEach((x, i) => { const b = el('button', i === pick[key] ? 'on' : '', x[0]); b.type = 'button'; b.addEventListener('click', () => { pick[key] = i; $$('button', g).forEach((q, k) => q.classList.toggle('on', k === i)); }); g.appendChild(b); }); };
-    seg('#vd-f', F, 'f'); seg('#vd-d', D, 'd'); seg('#vd-v', V, 'v');
+    seg('#vd-s', ST, 's'); seg('#vd-f', F, 'f'); seg('#vd-d', D, 'd'); seg('#vd-v', V, 'v');
     openSheet({ title: 'Criar vídeo MP4', node: box, focus: '#vd-t', actions: [{ label: 'Criar vídeo', kind: 'primary', icon: 'film', keep: true, onClick: () => {
       const t = $('#vd-t').value.trim(); if (!t) { toast('Conte sobre o que é o vídeo.'); $('#vd-t').focus(); return; }
       if (S.gen.running) { toast('Aguarde a resposta terminar.'); return; }
-      closeSheet(); send('Crie um vídeo ' + F[pick.f][1] + ' de ' + D[pick.d][1] + ' segundos' + V[pick.v][1] + ': ' + t);
+      closeSheet(); send('Crie um vídeo ' + ST[pick.s][1] + ', ' + F[pick.f][1] + ' de ' + D[pick.d][1] + ' segundos' + V[pick.v][1] + ': ' + t);
     } }] });
   }
   /* cena com erro: pede a correção sozinho, no máximo 2 vezes por pedido */
@@ -344,14 +372,14 @@
     const c = el('div', 'errcard');
     c.innerHTML = '<div class="t">Não consegui concluir</div><div>' + esc(txt.slice(0, 600)) + '</div>';
     const btns = el('div', 'btns');
-    if (prov) { const b1 = el('button', 'btn primary', 'Abrir provedores'); b1.addEventListener('click', () => N.post({ a: 'admin' })); btns.appendChild(b1); }
+    if (prov) { const b1 = el('button', 'btn primary', 'Escolher modelo'); b1.addEventListener('click', () => modelSheet()); btns.appendChild(b1); }
     const b2 = el('button', 'btn', 'Tentar de novo'); b2.addEventListener('click', retryLast); btns.appendChild(b2);
     c.appendChild(btns); return c;
   }
   function noteNode(m) {
     const n = el('div', 'note' + (m.noteKind === 'wait' ? ' wait' : ''), '<i class="spin"></i><span>' + esc(m.note) + '</span>');
     if (m.noteKind === 'retry') {
-      const b = el('button', 'btn', 'Provedores'); b.style.marginLeft = 'auto'; b.addEventListener('click', () => N.post({ a: 'admin' })); n.appendChild(b);
+      const b = el('button', 'btn', 'Trocar modelo'); b.style.marginLeft = 'auto'; b.addEventListener('click', () => modelSheet()); n.appendChild(b);
     }
     return n;
   }
@@ -562,14 +590,14 @@
     const seg = $('#theme-seg'), th = (S.settings || {}).theme || 'dark'; seg.textContent = '';
     THEMES.forEach(([id, t]) => { const b = el('button', th === id ? 'on' : '', t); b.type = 'button'; b.addEventListener('click', () => setting('theme', id)); seg.appendChild(b); });
     modeNodes($('#mode-list')); levelNodes($('#level-box'));
-    $('#model-sub').textContent = S.model ? 'Em uso: ' + modelName() : 'Conectar conta, chave de API e modelo';
+    ['chat', 'code'].forEach(k => { $('#sub-' + k).textContent = modelName(k) || 'Escolher'; });
     const [t, k] = srvText();
     $('#srv-title').textContent = t;
     $('#srv-sub').textContent = S.server.state === 'READY' ? 'Rodando neste aparelho' : (S.server.msg || 'Aguarde alguns instantes');
     $('#srv-dot').className = k;
   }
   $('#sw-mascot').addEventListener('change', e => { S.mascot = e.target.checked; N.post({ a: 'setting', key: 'mascot', value: S.mascot }); renderChrome(); });
-  $('#mode-chip').addEventListener('click', brainSheet);
+  $('#mode-chip').addEventListener('click', () => modelSheet());
   $('#chat-folder').addEventListener('click', () => { if (!S.conv.folder || S.conv.folder.kind === 'none') askFolder(); else go('projects'); });
 
   /* ---------- Ações dos botões data-act ---------- */
@@ -590,7 +618,9 @@
         { label: 'Código deste app', onClick: () => N.post({ a: 'open', url: 'https://github.com/sasafada/fcc-desktop' }) },
         { label: 'Projeto original', onClick: () => N.post({ a: 'open', url: 'https://github.com/Alishahryar1/free-claude-code' }) },
         { label: 'Texto da licença', onClick: () => N.post({ a: 'open', url: 'https://www.gnu.org/licenses/agpl-3.0.html' }) }] }); break;
-      case 'providers': N.post({ a: 'admin', focus: 'providers' }); break;
+      case 'providers': connectSheet(); break;
+      case 'modelChat': modelSheet('chat'); break; case 'modelCode': modelSheet('code'); break;
+      case 'panel': N.post({ a: 'admin' }); break;
       case 'exit': confirmSheet('Sair do aplicativo?', 'Isso encerrará completamente o aplicativo, incluindo o servidor local e processos em segundo plano.', 'Sair', () => N.post({ a: 'exit' })); break;
     }
   }
@@ -681,6 +711,8 @@
       const pre = el('pre'); pre.textContent = data.text + (data.truncated ? '\n\n… (arquivo cortado)' : '');
       openSheet({ title: name, node: pre, actions: [{ label: 'Copiar conteúdo', icon: 'copy', keep: true, onClick: () => { N.post({ a: 'copy', text: data.text }); toast('Copiado'); } }, { label: 'Fechar' }] });
     },
+    models(d) { catBusy = false; if (d.error) catErr = d.error; else { cat = d; catErr = ''; if (d.default) S.model = d.default; } if (drawModels) drawModels(); renderChrome(); },
+    keySaved(name, err) { if (err) { toast(err); const b = $('#sheet-actions .btn'); if (b && $('#k-input')) { b.disabled = false; b.textContent = 'Salvar chave'; } } else { toast(name + ' conectado'); catBusy = true; modelSheet(sheetKind); } },
     tts(id, b64) { window.Video.tts(id, b64); },
     stat(conv, path, size) { window.Video.stat(conv, path, size); },
     videoSaved(conv, path, err) { window.Video.saved(conv, path, err); if (view === 'projects') lsDir(fs.path); },

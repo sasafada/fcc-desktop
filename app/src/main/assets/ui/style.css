@@ -38,7 +38,7 @@ textarea:focus-visible,input:focus-visible { outline:none; }
 
 /* Chat | Code */
 #kind { display:flex; gap:2px; margin:0 auto 0 48px; padding:3px; border-radius:12px; background:var(--card); border:1px solid var(--line); } #kind button { min-width:68px; height:36px; padding:0 12px; border-radius:9px; font-size:15px; font-weight:500; color:var(--tx2); } #kind .on { background:var(--raise); color:var(--tx); }
-body.k-chat #chat-folder { display:none; } .tip { padding:4px 10px 10px; font-size:14px; line-height:1.4; color:var(--tx2); } .brain h4 { margin:14px 0 6px; font-size:14px; font-weight:500; color:var(--tx2); } .brain h4:first-child { margin-top:0; } .brain .tip { padding:6px 4px 0; }
+body.k-chat #chat-folder { display:none; } .mlist .row { min-height:52px; } .mlist .btn { width:100%; margin-top:8px; } .brain .find { margin:14px 0 4px; } .brain .btns { position:sticky; bottom:0; margin:0; padding:12px 0 2px; background:var(--card); } .brain .btns .btn { flex:1; } .tip .spin { display:inline-block; vertical-align:-3px; margin-right:6px; } .tip { padding:4px 10px 10px; font-size:14px; line-height:1.4; color:var(--tx2); } .brain h4 { margin:14px 0 6px; font-size:14px; font-weight:500; color:var(--tx2); } .brain h4:first-child { margin-top:0; } .brain .tip { padding:6px 4px 0; }
 @media (max-width:350px) { #kind { margin-left:0; } #kind button { min-width:56px; padding:0 8px; } }
 
 /* vídeo */

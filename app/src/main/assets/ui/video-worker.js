@@ -23,18 +23,22 @@
     let w = num(spec.width, 1080), h = num(spec.height, 1920);
     if (!spec.width && !spec.height && spec.format) { const f = String(spec.format); if (/horiz|16:9|wide/i.test(f)) { w = 1920; h = 1080; } else if (/quad|1:1|square/i.test(f)) h = 1080; }
     const k = Math.min(1, 1920 / Math.max(w, h), 1088 / Math.min(w, h));
-    return { w, h, k, fps: clamp(Math.round(num(spec.fps, 30)), 10, 30), dur: clamp(num(spec.duration, 8), 1, MAX), bg: spec.background || '#000', images: spec.images || {}, scenes, fx: Array.isArray(spec.fx) ? spec.fx : spec.fx ? [spec.fx] : scenes.length ? ['vignette', 'bloom'] : [] };
+    return { w, h, k, fps: clamp(Math.round(num(spec.fps, 30)), 10, 30), dur: clamp(num(spec.duration, 8), 1, MAX), bg: spec.background || '#000', images: spec.images || {}, scenes, fx: Array.isArray(spec.fx) ? spec.fx : spec.fx ? [spec.fx] : scenes.some(s => s.toon) ? ['vignette'] : scenes.length ? ['vignette', 'bloom'] : [] };
   }
   /* com as narrações em mãos, fecha os tempos de cada cena */
   function schedule(o, voice) {
     if (!o.scenes.length) return; let t = 0;
-    o.scenes.forEach((s, i) => {
-      if (s.say) { s.voice = voice[i] || null; s.voiceDur = s.voice ? s.voice.length / SR : Math.max(1.2, s.say.length / 14.5); s.dur = Math.max(s.dur, s.voiceDur + .6); s.captions = spec.captions !== false; s.capWords = s.say.split(/\s+/).filter(Boolean); s.capLen = s.capWords.reduce((a, x) => a + x.length + 1, 0); }
+    let vi = 0;
+    o.scenes.forEach(s => {
+      const list = speechOf(s); s.speech = []; if (list.length) { let at = .2; list.forEach(q => { const v = voice[vi++] || null, dur = v ? v.length / SR : Math.max(.9, q.text.length / 14.5), words = q.text.split(/\s+/).filter(Boolean); s.speech.push({ ...q, voice: v, start: at, dur, words, len: words.reduce((a, x) => a + x.length + 1, 0) }); at += dur + .16; }); s.voice = s.speech.some(q => q.voice); s.dur = Math.max(s.dur, at + .3); s.captions = spec.captions !== false; }
       s.start = t; t += s.dur;
     });
     if (t > MAX) { const z = MAX / t; o.scenes.forEach(s => { s.start *= z; s.dur *= z; }); t = MAX; }
     o.dur = t;
   }
+
+  /* falas da cena: narrador primeiro, depois os personagens */
+  const speechOf = s => [s.say ? { who: '', text: s.say, pitch: 1, rate: 1 } : null, ...(s.toon ? s.toon.lines.map(l => { const a = s.toon.actors.find(x => x.id === self.Toon.key(l.who)); return { who: a ? l.who : '', text: l.text, emotion: l.emotion, action: l.action, pitch: a ? a.A.pitch : 1, rate: a ? a.A.rate : 1 }; }) : [])].filter(Boolean);
 
   function helpers(c, o, imgs) {
     const v = { w: o.w, h: o.h, dur: o.dur, t: 0, p: 0, img: imgs, clamp, lerp, ease: EASE };
@@ -90,7 +94,7 @@
   function audioTrack(o, inp) {
     const notes = Array.isArray(spec.notes) ? spec.notes : null, fn = typeof spec.sound === 'function' ? spec.sound : null, m = spec.music === undefined && o.scenes.length && !notes && !fn ? 'happy' : spec.music, S = o.scenes;
     if (!notes && !fn && !m && !S.length) return null;
-    const N = Math.round(o.dur * SR), mus = new Float32Array(N), a = new Float32Array(N), src = m && m.src;
+    const N = Math.round(o.dur * SR), mus = new Float32Array(N), a = new Float32Array(N), vox = new Float32Array(N), src = m && m.src;
     if (fn) for (let i = 0; i < N; i++) { const s = +fn(i / SR); mus[i] = s === s ? s : 0; }
     (notes || []).slice(0, 6000).forEach(q => voiceNote(mus, q));
     if (src) mix(mus, inp.audio[src], 0, 1, m.from); else if (m && m !== 'none') { const g = K.music(m, o.dur); o.beatLen = g.beat; g.notes.forEach(q => voiceNote(mus, q)); }
@@ -99,7 +103,8 @@
     if (m) norm(mus, .62 * clamp(num(m.volume, 1), 0, 1.5));
     const talk = S.some(s => s.voice);
     S.forEach((s, i) => {
-      if (s.voice) mix(a, s.voice, s.start + .15, 1);
+      (s.speech || []).forEach(q => { if (q.voice) { mix(a, q.voice, s.start + q.start, 1); mix(vox, q.voice, s.start + q.start, 1); } });
+      if (s.toon && spec.sfx !== false) s.toon.actors.forEach(x => x.steps.forEach(q => { const t = s.start + q.at; if (q.act === 'fall') voiceNote(a, [t + .4, 0, 1, .5, 'boom']); else if (q.act === 'hug' || q.act === 'kneel' || q.em === 'love') voiceNote(a, [t + .1, 0, .8, .22, 'ding']); else if (q.em === 'surprised' || q.act === 'jump') voiceNote(a, [t, 0, .1, .3, 'pop']); else if (q.act === 'run') voiceNote(a, [t, 0, .7, .3, 'whoosh']); }));
       const clips = [s.bg && s.bg.src && K.isClip(s.bg.src) ? s.bg : null, ...s.items.filter(x => x.type === 'clip')].filter(Boolean); if (s.audio !== false) clips.forEach(c => { if (c.audio === false || c.mute || !inp.audio[c.src]) return; s.loud = true; if (!c.speed || +c.speed === 1) mix(a, inp.audio[c.src], s.start + (c.at || 0), clamp(c.volume == null ? .9 : +c.volume || 0, 0, 1.5), +c.from || 0, s.dur - (c.at || 0)); });
       if (spec.sfx !== false && s.sfx !== false) {
         if (i && s.trDur) voiceNote(a, [Math.max(0, s.start - .12), 0, s.trDur + .25, s.tr === 'fade' ? .1 : .3, 'whoosh']);
@@ -108,10 +113,11 @@
       }
     });
     /* a música abaixa sozinha quando alguém fala */
-    let g = 1; const step = 480; for (let i = 0; i < N; i += step) { const t = i / SR, s = S.find(x => t >= x.start && t < x.start + x.dur), goal = s && ((s.voice && t < s.start + s.voiceDur + .2) || s.loud) ? .3 : 1; g += (goal - g) * .06; for (let j = i; j < Math.min(N, i + step); j++) a[j] += mus[j] * (talk ? g * .85 : g); }
+    let g = 1; const step = 480; for (let i = 0; i < N; i += step) { const t = i / SR, s = S.find(x => t >= x.start && t < x.start + x.dur), goal = s && ((s.voice && (s.speech || []).some(q => t > s.start + q.start - .1 && t < s.start + q.start + q.dur + .2)) || s.loud) ? .3 : 1; g += (goal - g) * .06; for (let j = i; j < Math.min(N, i + step); j++) a[j] += mus[j] * (talk ? g * .85 : g); }
     const fo = Math.min(N, SR * .8); for (let i = 0; i < N; i++) { let s = Math.tanh(a[i]); if (i > N - fo) s *= (N - i) / fo; a[i] = s; }
     /* volume ao longo do tempo: move as barras de som e a batida */
     const L = Math.ceil(N / 1600), lv = new Float32Array(L); let mx = 1e-6; for (let i = 0; i < L; i++) { let q = 0; for (let j = i * 1600; j < Math.min(N, (i + 1) * 1600); j += 4) q += a[j] * a[j]; lv[i] = Math.sqrt(q / 400); if (lv[i] > mx) mx = lv[i]; } for (let i = 0; i < L; i++) lv[i] /= mx; o.levels = lv;
+    if (talk) { const vl = new Float32Array(L); for (let i = 0; i < L; i++) { let q = 0; for (let j = i * 1600; j < Math.min(N, (i + 1) * 1600); j += 4) q += vox[j] * vox[j]; vl[i] = Math.min(1, Math.sqrt(q / 400) * 5.5); } o.vlev = vl; }
     return a;
   }
   async function pickAudio() {
@@ -177,9 +183,9 @@
 
   /* junta cenas, transições e acabamento */
   function timeline(o, W, H, inp, v) {
-    const S = o.scenes, mk = (w, h) => new OffscreenCanvas(w, h), U = Math.min(o.w, o.h) / 1080; S.forEach(s => { s._m = null; }); let LA = null, LB = null; const tmp = mk(Math.max(8, W >> 3), Math.max(8, H >> 3)), gr = mk(256, 256), gx = gr.getContext('2d'), id = gx.createImageData(256, 256);
+    const S = o.scenes, mk = (w, h) => new OffscreenCanvas(w, h), U = Math.min(o.w, o.h) / 1080; S.forEach(s => { s._m = null; if (s.toon) s.toon.bg = null; }); let LA = null, LB = null; const tmp = mk(Math.max(8, W >> 3), Math.max(8, H >> 3)), gr = mk(256, 256), gx = gr.getContext('2d'), id = gx.createImageData(256, 256);
     for (let i = 0; i < id.data.length; i += 4) { const q = Math.random() * 255; id.data[i] = id.data[i + 1] = id.data[i + 2] = q; id.data[i + 3] = 255; } gx.putImageData(id, 0, 0);
-    const held = new Map(), e = { w: o.w, h: o.h, U, time: 0, total: o.dur, media: it => K.isClip(it.src) ? (held.get(it) || {}).bmp || null : inp.images[it.src] || null, level: t => o.levels ? o.levels[clamp(Math.floor(t * 30), 0, o.levels.length - 1)] : 0, beat: () => o.beatLen ? Math.exp(-((e.time % o.beatLen) / o.beatLen) * 5) : e.level(e.time) * .6 };
+    const held = new Map(), e = { w: o.w, h: o.h, U, k: W / o.w, voice: t => (o.vlev ? o.vlev[clamp(Math.floor(t * 30), 0, o.vlev.length - 1)] : .25 + .7 * Math.abs(Math.sin(t * 13) * Math.sin(t * 5.3 + 1))), time: 0, total: o.dur, media: it => K.isClip(it.src) ? (held.get(it) || {}).bmp || null : inp.images[it.src] || null, level: t => o.levels ? o.levels[clamp(Math.floor(t * 30), 0, o.levels.length - 1)] : 0, beat: () => o.beatLen ? Math.exp(-((e.time % o.beatLen) / o.beatLen) * 5) : e.level(e.time) * .6 };
     e.custom = (c, sc, t) => { const g = [v.t, v.p, v.dur]; v.t = t; v.p = clamp(t / sc.dur); v.dur = sc.dur; try { sc.draw(c, t, v); } finally { [v.t, v.p, v.dur] = g; } };
     const at = t => { let i = S.length - 1; while (i > 0 && t < S[i].start) i--; const s = S[i], lt = t - s.start, tr = i && lt < s.trDur; return { s, lt, prev: tr ? S[i - 1] : null, p: tr ? lt / s.trDur : 1 }; };
     const paint = (L, s, t) => { const x = L.getContext('2d', { alpha: false }); if (x.reset) x.reset(); else L.width = W; x.scale(W / o.w, H / o.h); K.drawScene(x, e, s, t); };
@@ -198,7 +204,7 @@
     try {
       if (!self.VideoEncoder || !self.OffscreenCanvas) throw new Error('SEM_CODEC');
       const o = normalize();
-      const m = spec.music, inp = await new Promise(r => { go = r; post({ k: 'need', named: o.images, media: K.sources(spec, o.scenes), music: m && m.src ? String(m.src) : '', say: o.scenes.map(s => s.say), rate: +spec.voiceRate || 1 }); });
+      const m = spec.music, inp = await new Promise(r => { go = r; post({ k: 'need', named: o.images, media: K.sources(spec, o.scenes), music: m && m.src ? String(m.src) : '', say: o.scenes.flatMap(speechOf).map(q => ({ text: q.text, pitch: q.pitch, rate: q.rate * (+spec.voiceRate || 1) })) }); });
       schedule(o, inp.voice || []);
       if (inp.font && self.FontFace) try { const f = new FontFace('Figtree', inp.font, { weight: '300 900' }); await f.load(); self.fonts.add(f); } catch (e) { /* usa a fonte do sistema */ }
       let pcm = null, ac = null;
@@ -209,7 +215,7 @@
       for (const vc of tries) {
         try {
           const r = await render(o, vc, inp, pcm, ac);
-          post({ k: 'done', buf: r.buf, w: r.W, h: r.H, dur: o.dur, codec: vc.mux, audio: pcm ? (ac ? ac.mux : 'nenhum') : '', mute: o.scenes.some(s => s.say) && !o.scenes.some(s => s.voice) }, [r.buf]); return;
+          post({ k: 'done', buf: r.buf, w: r.W, h: r.H, dur: o.dur, codec: vc.mux, audio: pcm ? (ac ? ac.mux : 'nenhum') : '', mute: o.scenes.some(s => s.speech && s.speech.length) && !o.scenes.some(s => s.voice) }, [r.buf]); return;
         } catch (e) { if (e instanceof SceneError) throw e; last = e; }
       }
       throw last;

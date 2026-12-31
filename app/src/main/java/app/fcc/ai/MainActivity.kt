@@ -233,13 +233,13 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
     }
 
     /** Narração: a voz do próprio Android grava um WAV, que a interface mistura no vídeo. Sem voz, responde null. */
-    override fun speak(id: String, text: String, rate: Float) {
+    override fun speak(id: String, text: String, rate: Float, pitch: Float) {
         fun reply(b64: String?) = js("FCC.tts(${MiniJson.stringify(id)}, ${MiniJson.stringify(b64)})")
         val work: () -> Unit = work@{
             val t = tts
             if (ttsReady != true || t == null || text.isBlank()) { reply(null); return@work }
             val f = java.io.File(cacheDir, "tts-$id.wav")
-            t.setSpeechRate(rate.coerceIn(0.6f, 1.6f))
+            t.setSpeechRate(rate.coerceIn(0.6f, 1.6f)); t.setPitch(pitch.coerceIn(0.5f, 2f))
             if (t.synthesizeToFile(text, Bundle(), f, id) != android.speech.tts.TextToSpeech.SUCCESS) reply(null)
         }
         when (ttsReady) {

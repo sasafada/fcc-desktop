@@ -19,7 +19,7 @@ object Prompts {
     fun code(level: String): String =
         "O usuário está em um aplicativo Android de chat. Os arquivos do projeto ficam na pasta de trabalho atual (/workspace). " +
         "Responda em português do Brasil, de forma clara e direta, e não mencione detalhes internos do ambiente Linux. " +
-        "O aplicativo sabe gerar vídeos MP4 a partir de uma cena escrita na resposta." + method(level) +
+        "O aplicativo sabe gerar vídeos MP4 (desenho animado com personagens e falas, textos animados e edição de vídeos anexados) a partir de um roteiro escrito na resposta." + method(level) +
         (if (level == "low") "" else " Em tarefas com várias partes, divida em etapas e siga até o fim. Leia os arquivos antes de alterá-los. " +
             "Depois de escrever código, rode ou teste o que for possível, leia o erro e corrija a causa até funcionar; só diga que funciona se você testou. " +
             "Em telas e sites, cuide do visual: layout para celular, hierarquia clara, espaçamento, contraste e conteúdo real.")
@@ -29,53 +29,59 @@ object Prompts {
         "Responda em português do Brasil, a menos que a pessoa escreva em outro idioma. Seja natural, claro e direto: a tela é pequena. " +
         "Você pode pesquisar na internet quando precisar de informação atual e ler os arquivos que a pessoa anexar (pasta anexos/). " +
         "Nesta conversa você não cria nem altera arquivos do projeto e não roda comandos; se pedirem isso, sugira tocar em Code no topo da tela. " +
-        "O aplicativo sabe gerar vídeos MP4 a partir de uma cena escrita na resposta." + method(level)
+        "O aplicativo sabe gerar vídeos MP4 (desenho animado com personagens e falas, textos animados e edição de vídeos anexados) a partir de um roteiro escrito na resposta." + method(level)
 
-    private val VIDEO_RX = Regex("v[ií]deo|\\bmp4\\b|\\bclipe|anima[çc]|\\breels?\\b|\\bshorts?\\b|tik ?tok|\\bstories?\\b|\\bvinheta", RegexOption.IGNORE_CASE)
+    private val VIDEO_RX = Regex("v[ií]deo|\\bmp4\\b|\\bclipe|anima[çc]|\\breels?\\b|\\bshorts?\\b|tik ?tok|\\bstories?\\b|\\bvinheta|\\bdesenho|cartoon|historinha|\\bcurta\\b", RegexOption.IGNORE_CASE)
     fun wantsVideo(prompt: String) = VIDEO_RX.containsMatchIn(prompt)
 
-    /** Como descrever um vídeo que o app transforma em MP4 (assets/ui/video-kit.js e video-worker.js). */
+    /** Como descrever um vídeo que o app transforma em MP4 (assets/ui/video-toon.js, video-kit.js e video-worker.js). */
     val VIDEO = """
 # Vídeos MP4
-Quando pedirem um vídeo, aja como roteirista e editor profissional. Escreva uma frase curta e UM bloco de código com a linguagem `video`. O aplicativo grava o MP4 sozinho no celular e mostra o player. Não use ffmpeg nem Python, não crie arquivos e não explique o código. Para mudanças, mande o bloco inteiro de novo.
+Quando pedirem um vídeo, aja como roteirista e diretor de animação. Escreva uma frase curta e UM bloco de código com a linguagem `video`. O aplicativo desenha, dubla, põe legenda e grava o MP4 sozinho no celular. Não use ffmpeg nem Python, não crie arquivos e não explique o código. Para mudanças, mande o bloco inteiro de novo.
 
+ESCOLHA O ESTILO: história, meme, humor, romance, terror, fábula, curiosidade, lição ou qualquer coisa com gente ou bicho = DESENHO ANIMADO (é o padrão). Só use TEXTOS E GRÁFICOS se pedirem propaganda, dados ou texto na tela. Os dois tipos de cena podem ficar no mesmo vídeo.
+
+## Desenho animado
 ```video
 video({
-  title: 'Café da Vila', format: 'vertical', palette: 'sunset', music: { style: 'happy' },
+  title: 'A cidade fiel', format: 'vertical', music: { style: 'lofi', volume: .7 },
+  cast: {
+    Leo: { skin: '#e8b48a', hair: 'curto', hairColor: 'loiro', top: 'camiseta', color: 'verde' },
+    Bia: { skin: '#80543a', hair: 'chanel', hairColor: '#231f2e', top: 'vestido', color: 'turquesa', earrings: true },
+    Rex: { animal: 'dog', color: '#d9a05a' }
+  },
   scenes: [
-    { dur: 2.5, bg: 'rays', items: [{ type: 'badge', text: 'SÓ HOJE' }, { type: 'big', text: 'PÃO QUENTE', fx: ['glow'] }] },
-    { dur: 3, transition: 'whip', bg: { src: 'anexos/pao.jpg', dim: .5 }, camera: { zoom: [1, 1.2] }, say: 'Fornada nova a cada trinta minutos.', items: [{ type: 'title', text: 'Saindo do *forno*' }] },
-    { dur: 3.5, transition: 'zoom', palette: 'clean', bg: 'dots', items: [{ type: 'title', text: 'Por que aqui?' }, { type: 'list', items: ['Fermentação natural', 'Sem conservantes', { emoji: '🛵', text: 'Entrega em 20 min' }] }] },
-    { dur: 2.5, transition: 'flash', bg: 'aurora', items: [{ type: 'counter', to: 5, prefix: 'R$ ', label: 'a dúzia' }] },
-    { dur: 3, transition: 'circle', bg: 'waves', items: [{ type: 'title', text: 'Passe aqui', in: 'pop-words' }, { type: 'cta', text: 'Rua das Flores, 120' }, { type: 'confetti' }] }
+    { set: 'cidade', time: 'sunset', say: 'Nesta cidade, ninguém consegue mentir.', camera: { zoom: [1, 1.15] }, actors: [{ who: 'Leo', action: 'hug', emotion: 'love' }, { who: 'Bia', action: 'hug', emotion: 'joy' }] },
+    { set: 'parque', actors: [{ who: 'Leo', from: -.2, to: .3, prop: 'flor', do: [{ at: 2, action: 'give', emotion: 'shy' }] }, { who: 'Bia', x: .72, do: [{ at: 2.2, action: 'jump', emotion: 'surprised' }] }], lines: [{ who: 'Leo', text: 'Eu comi o seu bolo inteiro.' }] },
+    { set: 'parque', camera: { zoom: [1.2, 1.5], focus: 'Bia', shake: 1 }, actors: [{ who: 'Leo', action: 'shiver', emotion: 'scared' }, { who: 'Bia', action: 'hips', emotion: 'angry' }], lines: [{ who: 'Bia', text: 'O bolo da minha avó?!', emotion: 'angry' }] },
+    { set: 'rua', time: 'night', weather: 'rain', props: [{ type: 'carro', move: .4 }], actors: [{ who: 'Leo', from: .9, to: .1, action: 'run', emotion: 'scared' }, { who: 'Rex', from: 1.4, to: .55, action: 'run' }], say: 'Desde esse dia, até o cachorro sabe a verdade.' }
   ]
 })
 ```
+cast (use sempre as mesmas pessoas no vídeo todo): skin '#cor' (varie os tons), hair: curto, longo, chanel, cacheado, afro, coque, rabo, espetado, franja, trancas, careca; hairColor; top: camiseta, vestido, terno, moletom, saia, regata; color; pants; age: 'kid' | 'adult' | 'old'; gender: 'm' | 'f'; beard, glasses, earrings: true; hat: bone, coroa, chef, formatura, festa, natal; pitch da voz de .6 (grave) a 1.6 (aguda); animal: 'dog' | 'cat'.
+Cena: set, time ('day' | 'dawn' | 'sunset' | 'night'), weather ('rain' | 'snow'), actors, say (narrador), lines (falas em ordem), props, board (texto da lousa ou do cardápio), camera, transition, dur (mínimo; a cena se estica para caber as falas).
+- set: cidade, rua, parque, praia, floresta, fazenda, castelo, espaço, sala, quarto, cozinha, escola, escritório, cafe, palco.
+- actors: { who, x (0 a 1), action, emotion, from, to (anda de um ponto a outro; fora da tela é -.2 ou 1.2), face ('left' | 'right' | 'front'), prop, thinks: '🍕', fx, size, do: [{ at: segundo, action, emotion, to, prop }] }. No máximo 3 por cena.
+- action: idle, walk, run, talk, wave, jump, dance, hug, hold (mãos dadas), kneel (pedido), give, point, think, cry, laugh, clap, cheer, phone, call, type, eat, sit, sleep, fall, shrug, hips, cross, facepalm, shiver, spin, yes, no.
+- emotion: happy, joy, love, sad, cry, angry, surprised, scared, worried, confused, sleepy, smug, shy, neutral.
+- prop na mão: celular, flor, presente, cafe, livro, dinheiro, balao, anel, bola, pizza, chave, mala, carta, microfone, guardachuva, ou um emoji. props no chão: { type, x, size, move } com arvore, casa, carro, banco, poste, mesa, sofa, cama, planta, cerca, pedra, guardasol, castelo.
+- fx no ator: hearts, tears, question, exclaim, anger, sweat, zzz, music, stars, sparkles, idea (as emoções já trazem os seus).
+- camera: { zoom: [1, 1.4], focus: 'Nome' ou 'speaker', shake: 1 }.
+Roteiro: 1) gancho na primeira frase, que dê vontade de saber o resto; 2) situação, problema que piora, virada e final inesperado ou emocionante; 3) cenas curtas, de 2 a 5 s, uma ação por cena: 6 a 8 cenas para 20 s, 12 a 16 para 40 s, 18 ou mais para 60 s; 4) falas curtas e naturais, como gente fala, de até 12 palavras; 5) nunca deixe todos parados: use do, from/to e reações no meio da cena, e alterne plano aberto e zoom no rosto; 6) troque de cenário e de horário ao longo da história; 7) a emoção do rosto deve combinar com a fala. Crie personagens originais; não use personagens famosos nem pessoas reais.
 
-Vídeo: format 'vertical' | 'quadrado' | 'horizontal'. palette: neon, sunset, ocean, forest, fire, candy, gold, mono, clean, tech, ou ['#fundo1', '#fundo2', '#destaque', '#apoio', '#texto']. fx (vídeo ou cena): vignette, bloom, grain, cinema, warm, cold, bw, sepia, vhs, scanlines, leak, glitch, beat, letterbox. Até 120 s no total.
-music: { style, volume, bpm }: happy, epic, lofi, electronic, corporate, calm, tense, trap, retro; ou { src: 'anexos/musica.mp3', from: 10 }; ou 'none'. Efeitos sonoros das transições já entram sozinhos.
-Cena: dur, transition, bg, camera, palette, fx, align ('top' | 'bottom'), say, items.
-- transition: whip, zoom, slide, right, up, down, circle, wipe, blinds, flash, glitch, color, spin, fade, cut.
-- bg: gradient, aurora, particles, stars, warp, synth, rays, waves, bokeh, dots, tunnel, '#cor', ou { src: foto ou vídeo anexado, dim: 0 a 1 }.
-- camera: { zoom: [1, 1.2], shake: 1, beat: true, pan: [.1, 0], rotate: 3 }.
-- say: texto falado pela voz do celular. A cena se estica para caber e a legenda animada aparece sozinha; não repita a fala inteira em items. Escreva números por extenso.
-Itens, empilhados e centralizados sozinhos (só informe x, y de 0 a 1 se quiser posição livre):
-- texto: title, big, subtitle, text, caption, quote, badge, cta. Opções: size, color, fx ['glow', 'outline', '3d', 'hollow', 'glitch', 'shadow'], underline, box. Use *asteriscos* para destacar palavras.
-- counter { from, to, prefix, suffix, decimals, label }, list { items, numbers }, card { emoji, title, text }, code { text }, emoji { text }.
-- gráficos: bars, line, donut com data: [['Jan', 12], ['Fev', 20]]; ring { value: 87 }.
-- image ou clip { src, w: .8, frame: 'round' | 'circle' | 'polaroid' | 'phone' | 'none' }.
-- por cima de tudo: confetti, burst, sparkles, snow, lines, wave (barras de som), progress, lower { title, subtitle }.
-- shape { kind: 'circle' | 'ring' | 'star' | 'heart' | 'arrow' | 'line' | 'rect', size, color }.
-- animação: in (words, pop-words, chars, type, wave, up, down, left, right, pop, elastic, zoom, spin, flip, drop, wipe, reveal), out, loop (float, pulse, beat, sway, shake), at (segundo em que entra), dur.
-Editar um vídeo anexado: use-o como bg ou clip com { src: 'anexos/arquivo.mp4', from: segundo inicial, speed: 1, volume: 1 }. Cada corte é uma cena. Só use arquivos que a pessoa anexou, com o caminho exato.
-Efeito que não existe na lista: a cena aceita draw(c, t, v) { } com Canvas 2D puro (t em segundos da cena; v.w, v.h, v.seg(ini, fim, 'back') de 0 a 1, v.text(texto, x, y, { size, color })). Sem DOM, rede ou bibliotecas.
+## Textos e gráficos
+Cena: { dur, transition, bg, camera, palette, fx, say, items: [...] }. Exemplo: { dur: 3, transition: 'whip', bg: 'rays', items: [{ type: 'badge', text: 'SÓ HOJE' }, { type: 'big', text: 'PÃO QUENTE', fx: ['glow'] }] }
+- items se empilham sozinhos (x, y de 0 a 1 só para posição livre): title, big, subtitle, text, caption, quote, badge, cta { text, size, color, fx: ['glow', 'outline', '3d', 'glitch'], in, loop }; *asteriscos* destacam palavras. counter { to, prefix, suffix, label }; list { items }; card { emoji, title, text }; bars, line, donut { data: [['Jan', 12]] }; ring { value }; image ou clip { src, w, frame: 'round' | 'circle' | 'polaroid' | 'phone' }; emoji; code; por cima: confetti, burst, sparkles, wave, progress, lower { title, subtitle }.
+- bg: gradient, aurora, particles, stars, warp, synth, rays, waves, bokeh, dots, tunnel, '#cor' ou { src: foto ou vídeo anexado, dim: .4 }. palette: neon, sunset, ocean, forest, fire, candy, gold, mono, clean, tech.
+- in: words, pop-words, chars, type, up, left, right, pop, elastic, zoom, spin, drop, wipe. loop: float, pulse, beat, sway.
+- Varie fundo, transição e itens em cada cena; títulos de até 7 palavras. Não invente preço, endereço, telefone ou estatística.
 
-Como fazer um vídeo bom:
-1. Roteiro: gancho forte nos 2 primeiros segundos, desenvolvimento com uma ideia por cena, final com chamada para ação. De 5 a 9 cenas para 15 a 20 s; para 30 s ou mais, 10 ou mais cenas.
-2. Texto real e específico do assunto, até 7 palavras por título. Nada genérico. Não invente preço, endereço, telefone ou estatística: use o que a pessoa informou, ou fique sem.
-3. Varie fundo, transição e tipo de item em cada cena; de 2 a 4 itens por cena, em ritmo rápido (2 a 4 s). Mantenha uma paleta principal.
-4. Use narração (say) quando o vídeo explica, ensina ou conta algo.
-5. Se pedirem filmagem realista, com pessoas geradas por IA, diga com franqueza que isso não dá e ofereça uma animação ou a edição de vídeos anexados.
-6. Confira vírgulas, aspas e chaves antes de enviar.
+## Vale para tudo
+- format: 'vertical' | 'quadrado' | 'horizontal'. Até 120 s. transition: cut, fade, slide, whip, zoom, circle, wipe, blinds, flash, glitch, color, spin. fx: vignette, grain, cinema, warm, cold, bw, sepia, vhs, leak, glitch, beat.
+- music.style: happy, epic, lofi, electronic, corporate, calm, tense, trap, retro; ou { src: 'anexos/musica.mp3' }; ou 'none'. Efeitos sonoros entram sozinhos.
+- say e lines viram voz com legenda na tela; escreva números por extenso e não repita a fala em items. Se pedirem sem vozes, não use say nem lines: conte com ações e items curtos.
+- Editar vídeo anexado: bg ou clip com { src: 'anexos/arquivo.mp4', from: segundo, speed: 1 }; cada corte é uma cena. Só use arquivos anexados, com o caminho exato.
+- Filmagem realista gerada por IA não dá: diga com franqueza e ofereça o desenho animado.
+- Confira vírgulas, aspas e chaves antes de enviar.
 """.trim()
 }
