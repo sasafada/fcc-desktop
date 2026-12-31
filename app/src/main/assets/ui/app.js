@@ -510,6 +510,10 @@
       case 'report': N.post({ a: 'report' }); break;
       case 'profile': promptSheet('Seu nome', S.user.name, 'Salvar', v => N.post({ a: 'profile', name: v.trim() })); break;
       case 'notices': showNotices(); break;
+      case 'license': openSheet({ title: 'Sobre e licenças', html: '<p>Este app usa e modifica o <b>Free Claude Code</b>, copyright © 2026 Ali Khokhar, sob a licença AGPL-3.0, sem garantia. A aparência do painel de provedores foi alterada. O código deste app está aberto no GitHub.</p>', actions: [
+        { label: 'Código deste app', onClick: () => N.post({ a: 'open', url: 'https://github.com/sasafada/fcc-desktop' }) },
+        { label: 'Projeto original', onClick: () => N.post({ a: 'open', url: 'https://github.com/Alishahryar1/free-claude-code' }) },
+        { label: 'Texto da licença', onClick: () => N.post({ a: 'open', url: 'https://www.gnu.org/licenses/agpl-3.0.html' }) }] }); break;
       case 'providers': N.post({ a: 'admin', focus: 'providers' }); break;
       case 'exit': confirmSheet('Sair do aplicativo?', 'Isso encerrará completamente o aplicativo, incluindo o servidor local e processos em segundo plano.', 'Sair', () => N.post({ a: 'exit' })); break;
     }

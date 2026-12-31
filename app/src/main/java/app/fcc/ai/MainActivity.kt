@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
@@ -41,6 +42,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.webkit.WebViewAssetLoader
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.termux.terminal.TerminalColors
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
@@ -72,6 +75,9 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
     // painel de provedores (Admin do FCC)
     private var adminOverlay: LinearLayout? = null
     private var adminWeb: WebView? = null
+    private var adminBar: LinearLayout? = null
+    private var adminUrl = ""
+    private var adminOk = false
     private val popups = mutableListOf<WebView>()
     private var lastExternalUrl = ""
     private var lastExternalAt = 0L
@@ -126,8 +132,11 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
     override fun onBackPressed() {
         when {
             termOverlay?.visibility == View.VISIBLE -> closeTerminal()
-            adminOverlay?.visibility == View.VISIBLE -> { if (adminWeb?.canGoBack() == true) adminWeb?.goBack() else closeAdmin() }
-            else -> web.evaluateJavascript("window.FCC?FCC.back():false") { r -> if (r != "true") finish() }
+            adminOverlay?.visibility == View.VISIBLE -> adminWeb?.evaluateJavascript("window.__skinBack?__skinBack():false") { r -> if (r != "true") closeAdmin() }
+            else -> web.evaluateJavascript("window.FCC?FCC.back():false") { r ->
+                // Sai para a tela inicial do Android sem encerrar: finish() desligaria o assistente e a resposta em andamento.
+                if (r != "true") moveTaskToBack(true)
+            }
         }
     }
 
@@ -260,15 +269,19 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
 
     override fun openAdmin() {
         if (adminOverlay == null) {
-            val ov = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#14161C")); isClickable = true }
-            val bar = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setBackgroundColor(Color.parseColor("#1C1F28")); setPadding(dp(16), dp(10), dp(10), dp(10))
+            val ov = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isClickable = true }
+            val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(4), dp(4), 0) }
+            fun item(label: String, size: Float, desc: String, onClick: () -> Unit) = TextView(this).apply {
+                text = label; gravity = Gravity.CENTER; contentDescription = desc
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, size); setPadding(dp(12), 0, dp(12), 0); minWidth = dp(48)
+                setOnClickListener { onClick() }
             }
-            bar.addView(TextView(this).apply { text = "Provedores de IA"; setTextColor(Color.parseColor("#F5F6FA")); setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f); typeface = Typeface.DEFAULT_BOLD },
+            bar.addView(item("\u2190", 22f, "Voltar") { closeAdmin() }, LinearLayout.LayoutParams(WRAP_CONTENT, dp(48)))
+            bar.addView(TextView(this).apply { text = "Provedores e chaves"; setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) },
                 LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            bar.addView(pill("Fechar", Color.parseColor("#6C5CE7")) { closeAdmin() })
+            bar.addView(item("Atualizar", 14f, "Atualizar painel") { loadAdmin() }, LinearLayout.LayoutParams(WRAP_CONTENT, dp(48)))
             ov.addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            adminBar = bar
             val w = WebView(this).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
@@ -283,10 +296,15 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
                         val u = request.url
                         return if (u.scheme?.startsWith("http") == true && !isLocalHost(u)) { openExternal(u); true } else false
                     }
+                    override fun onPageCommitVisible(view: WebView, url: String?) { view.evaluateJavascript(adminSkin, null) }
+                    override fun onPageFinished(view: WebView, url: String?) { if (url?.contains("/admin") == true) view.evaluateJavascript(adminSkin, null) }
                     override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                        if (request.isForMainFrame) view.loadDataWithBaseURL(null,
-                            "<html><body style='background:#14161C;color:#F5F6FA;font-family:sans-serif;padding:24px'><h3>Assistente indisponível</h3>" +
-                                "<p>O assistente interno ainda está iniciando. Aguarde alguns instantes e abra este painel de novo.</p></body></html>",
+                        if (!request.isForMainFrame) return
+                        adminOk = false
+                        val (bg, fg) = if (isLight()) "#fbfbfd" to "#1d1b26" else "#17161c" to "#f0eff5"
+                        view.loadDataWithBaseURL(null,
+                            "<html><meta name='viewport' content='width=device-width'><body style='background:$bg;color:$fg;font-family:sans-serif;padding:16px'><h3>O assistente ainda está iniciando</h3>" +
+                                "<p>Aguarde alguns instantes e toque em Atualizar.</p></body></html>",
                             "text/html", "utf-8", null)
                     }
                 }
@@ -320,12 +338,36 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
                     }
                 }
             }
+            // Entra antes da página desenhar (sem piscar o visual original). WebView antigo: onPageCommitVisible aplica.
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+                WebViewCompat.addDocumentStartJavaScript(w, adminSkin, (8082..8090).map { "http://127.0.0.1:$it" }.toSet())
             ov.addView(w, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             frame.addView(ov, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             adminOverlay = ov; adminWeb = w
         }
-        adminWeb?.loadUrl("http://127.0.0.1:${FccServer.port}/admin")
+        val bg = Color.parseColor(if (isLight()) "#FBFBFD" else "#17161C")
+        val fg = Color.parseColor(if (isLight()) "#1D1B26" else "#F0EFF5")
+        adminOverlay?.setBackgroundColor(bg); adminWeb?.setBackgroundColor(bg)
+        adminBar?.let { b -> for (i in 0 until b.childCount) (b.getChildAt(i) as? TextView)?.setTextColor(fg) }
+        // Recarregar é lento no celular: reabre a página já carregada se nada mudou.
+        if (!adminOk || adminUrl != adminTarget()) loadAdmin()
         adminOverlay?.visibility = View.VISIBLE
+    }
+
+    private fun adminTarget() = "http://127.0.0.1:${FccServer.port}/admin?t=${if (isLight()) "light" else "dark"}"
+
+    private fun loadAdmin() { adminUrl = adminTarget(); adminOk = true; adminWeb?.loadUrl(adminUrl) }
+
+    private fun isLight(): Boolean = when (getSharedPreferences("fcc", Context.MODE_PRIVATE).getString("theme", "auto")) {
+        "light" -> true
+        "dark" -> false
+        else -> resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_NO
+    }
+
+    /** Aparência e português do painel (assets/admin). Só altera a página exibida, não o servidor. */
+    private val adminSkin: String by lazy {
+        fun read(n: String) = assets.open("admin/$n").bufferedReader().use { it.readText() }
+        "window.__skinCss=${MiniJson.stringify(read("skin.css"))};${read("skin.js")}"
     }
 
     private fun closeAdmin() {
