@@ -9,6 +9,7 @@
     linear: p => p, in: p => p * p * p, out: p => 1 - Math.pow(1 - p, 3), inOut: p => p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2,
     back: p => 1 + 2.7 * Math.pow(p - 1, 3) + 1.7 * Math.pow(p - 1, 2), bounce: p => { const n = 7.5625, d = 2.75; if (p < 1 / d) return n * p * p; if (p < 2 / d) return n * (p -= 1.5 / d) * p + .75; if (p < 2.5 / d) return n * (p -= 2.25 / d) * p + .9375; return n * (p -= 2.625 / d) * p + .984375; }
   };
+  const K = self.VideoKit, MAX = 120;
   let spec = null, seed = 1;
   self.video = (s) => { spec = s; };
   /* mesmo sorteio em todo quadro: Math.random() dentro de draw() não faz a imagem tremer */
@@ -16,10 +17,23 @@
   const num = (x, d) => (Number.isFinite(+x) && +x > 0 ? +x : d);
 
   function normalize() {
-    if (!spec || typeof spec.draw !== 'function') throw new Error('A cena não chamou video({ ..., draw(c, t, v) { ... } }).');
+    if (!spec || typeof spec !== 'object') throw new Error('A cena não chamou video({ ... }).');
+    const scenes = K.prepare(spec), custom = typeof spec.draw === 'function';
+    if (!scenes.length && !custom) throw new Error('A cena precisa de scenes: [ ... ] ou de draw(c, t, v).');
     let w = num(spec.width, 1080), h = num(spec.height, 1920);
+    if (!spec.width && !spec.height && spec.format) { const f = String(spec.format); if (/horiz|16:9|wide/i.test(f)) { w = 1920; h = 1080; } else if (/quad|1:1|square/i.test(f)) h = 1080; }
     const k = Math.min(1, 1920 / Math.max(w, h), 1088 / Math.min(w, h));
-    return { w, h, k, fps: clamp(Math.round(num(spec.fps, 30)), 10, 30), dur: clamp(num(spec.duration, 8), 1, 60), bg: spec.background || '#000', images: spec.images || {} };
+    return { w, h, k, fps: clamp(Math.round(num(spec.fps, 30)), 10, 30), dur: clamp(num(spec.duration, 8), 1, MAX), bg: spec.background || '#000', images: spec.images || {}, scenes, fx: Array.isArray(spec.fx) ? spec.fx : spec.fx ? [spec.fx] : scenes.length ? ['vignette', 'bloom'] : [] };
+  }
+  /* com as narrações em mãos, fecha os tempos de cada cena */
+  function schedule(o, voice) {
+    if (!o.scenes.length) return; let t = 0;
+    o.scenes.forEach((s, i) => {
+      if (s.say) { s.voice = voice[i] || null; s.voiceDur = s.voice ? s.voice.length / SR : Math.max(1.2, s.say.length / 14.5); s.dur = Math.max(s.dur, s.voiceDur + .6); s.captions = spec.captions !== false; s.capWords = s.say.split(/\s+/).filter(Boolean); s.capLen = s.capWords.reduce((a, x) => a + x.length + 1, 0); }
+      s.start = t; t += s.dur;
+    });
+    if (t > MAX) { const z = MAX / t; o.scenes.forEach(s => { s.start *= z; s.dur *= z; }); t = MAX; }
+    o.dur = t;
   }
 
   function helpers(c, o, imgs) {
@@ -48,27 +62,56 @@
   /* ---------- som: notas simples ou função som(t) ---------- */
   const SR = 48000, SEMI = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
   function freq(n) { if (typeof n === 'number') return n; const m = /^([a-g])([#b]?)(-?\d)$/i.exec(String(n)); if (!m) return 440; return 440 * Math.pow(2, (SEMI[m[1].toLowerCase()] + (m[2] === '#' ? 1 : m[2] ? -1 : 0) + (+m[3] - 4) * 12 - 9) / 12); }
-  function audioTrack(o) {
-    const notes = Array.isArray(spec.notes) ? spec.notes : null, fn = typeof spec.sound === 'function' ? spec.sound : null;
-    if (!notes && !fn) return null;
-    const N = Math.round(o.dur * SR), a = new Float32Array(N), TAU = 2 * Math.PI;
-    if (fn) for (let i = 0; i < N; i++) { const s = +fn(i / SR); a[i] = s === s ? s : 0; }
-    (notes || []).slice(0, 4000).forEach(q => {
-      const n = Array.isArray(q) ? { t: q[0], n: q[1], d: q[2], v: q[3], type: q[4] } : { t: q.t || 0, n: q.note != null ? q.note : q.freq, d: q.dur, v: q.vol, type: q.type };
-      const f = freq(n.n), d = clamp(num(n.d, .3), .02, 20), vol = clamp(n.v == null ? .3 : +n.v || 0), s0 = Math.max(0, Math.round((+n.t || 0) * SR)), len = Math.min(N - s0, Math.round((d + .12) * SR));
-      let ph = 0, ns = 1;
-      for (let i = 0; i < len; i++) {
-        const x = i / SR; let s;
-        switch (n.type) {
-          case 'kick': ph += (45 + 110 * Math.exp(-x * 28)) / SR; s = Math.sin(TAU * ph) * Math.exp(-x * 9); break;
-          case 'hat': case 'noise': case 'snare': ns = (ns * 16807) % 2147483647; s = (ns / 1073741823 - 1) * Math.exp(-x * (n.type === 'hat' ? 60 : n.type === 'snare' ? 18 : 3)); break;
-          default: { ph = (ph + f / SR) % 1; s = n.type === 'square' ? (ph < .5 ? .5 : -.5) : n.type === 'sawtooth' || n.type === 'saw' ? (2 * ph - 1) * .6 : n.type === 'triangle' ? 1 - 4 * Math.abs(ph - .5) : Math.sin(TAU * ph); s *= Math.min(1, x / .012) * Math.min(1, Math.max(0, (d + .12 - x) / .12)); }
-        }
-        a[s0 + i] += s * vol;
+  function voiceNote(a, q) {
+    const N = a.length, TAU = 2 * Math.PI, z = Array.isArray(q) ? { t: q[0], n: q[1], d: q[2], v: q[3], type: q[4] } : { t: q.t || 0, n: q.note != null ? q.note : q.freq, d: q.dur, v: q.vol, type: q.type };
+    const f = freq(z.n), ty = z.type, tail = ty === 'pad' ? .5 : .12, d = clamp(num(z.d, .3), .02, 20), vol = clamp(z.v == null ? .3 : +z.v || 0), s0 = Math.round((+z.t || 0) * SR), len = Math.min(N - s0, Math.round((d + tail) * SR)); if (s0 < 0 || len <= 0) return;
+    let ph = 0, p2 = 0, p3 = 0, ns = 12345 + (s0 % 9973), lp = 0;
+    for (let i = 0; i < len; i++) {
+      const x = i / SR; let s; const env = at => Math.min(1, x / at) * Math.min(1, Math.max(0, (d + tail - x) / tail)), noise = () => { ns = (ns * 16807) % 2147483647; return ns / 1073741823 - 1; };
+      switch (ty) {
+        case 'kick': ph += (46 + 130 * Math.exp(-x * 30)) / SR; s = Math.sin(TAU * ph) * Math.exp(-x * 9) * 1.3; break;
+        case 'boom': ph += (30 + 60 * Math.exp(-x * 5)) / SR; s = (Math.sin(TAU * ph) + noise() * .15 * Math.exp(-x * 9)) * Math.exp(-x * 2.6) * 1.4; break;
+        case 'hat': s = noise(); lp += (s - lp) * .5; s = (s - lp) * Math.exp(-x * 70) * 1.6; break;
+        case 'snare': case 'clap': ph += 185 / SR; s = (noise() * .9 + Math.sin(TAU * ph) * .5) * Math.exp(-x * 19); break;
+        case 'noise': s = noise() * Math.exp(-x * 3); break;
+        case 'whoosh': { const p = Math.min(1, x / d), cut = .02 + .35 * Math.sin(p * Math.PI) ** 2; lp += (noise() - lp) * cut; s = lp * Math.sin(p * Math.PI) ** 1.5 * 2.4; break; }
+        case 'riser': { const p = Math.min(1, x / d); ph += (220 + 900 * p * p) / SR; lp += (noise() - lp) * (.03 + .4 * p); s = (lp * 1.4 + Math.sin(TAU * ph) * .18) * p * p * (x < d ? 1 : 0); break; }
+        case 'ding': s = (Math.sin(TAU * 1318 * x) + .5 * Math.sin(TAU * 2637 * x) + .25 * Math.sin(TAU * 3951 * x)) * Math.exp(-x * 5) * .5; break;
+        case 'pop': ph += (300 + 900 * Math.min(1, x / .06)) / SR; s = Math.sin(TAU * ph) * Math.exp(-x * 38); break;
+        case 'pad': ph = (ph + f / SR) % 1; p2 = (p2 + f * 1.006 / SR) % 1; p3 = (p3 + f * .5 / SR) % 1; s = (2 * ph - 1) + (2 * p2 - 1) + Math.sin(TAU * p3); lp += (s - lp) * .09; s = lp * env(.12); break;
+        case 'bass': ph = (ph + f / SR) % 1; s = 2 * ph - 1; lp += (s - lp) * (.05 + .12 * Math.exp(-x * 8)); s = (lp + Math.sin(TAU * ph) * .5) * env(.006); break;
+        case 'pluck': ph = (ph + f / SR) % 1; p2 = (p2 + f * 2 / SR) % 1; s = ((1 - 4 * Math.abs(ph - .5)) + Math.sin(TAU * p2) * .3) * Math.exp(-x * 6) * env(.004) * 1.3; break;
+        default: ph = (ph + f / SR) % 1; s = (ty === 'square' ? (ph < .5 ? .5 : -.5) : ty === 'sawtooth' || ty === 'saw' ? (2 * ph - 1) * .6 : ty === 'triangle' ? 1 - 4 * Math.abs(ph - .5) : Math.sin(TAU * ph)) * env(.012);
+      }
+      a[s0 + i] += s * vol;
+    }
+  }
+  function mix(a, src, at, vol, from, max) { if (!src) return; const s0 = Math.round(at * SR), f0 = Math.round((from || 0) * SR), n = Math.min(src.length - f0, a.length - s0, max ? Math.round(max * SR) : 1e12), e = SR * .04; for (let i = 0; i < n; i++) a[s0 + i] += src[f0 + i] * vol * Math.min(1, i / e, (n - i) / e); }
+  function audioTrack(o, inp) {
+    const notes = Array.isArray(spec.notes) ? spec.notes : null, fn = typeof spec.sound === 'function' ? spec.sound : null, m = spec.music === undefined && o.scenes.length && !notes && !fn ? 'happy' : spec.music, S = o.scenes;
+    if (!notes && !fn && !m && !S.length) return null;
+    const N = Math.round(o.dur * SR), mus = new Float32Array(N), a = new Float32Array(N), src = m && m.src;
+    if (fn) for (let i = 0; i < N; i++) { const s = +fn(i / SR); mus[i] = s === s ? s : 0; }
+    (notes || []).slice(0, 6000).forEach(q => voiceNote(mus, q));
+    if (src) mix(mus, inp.audio[src], 0, 1, m.from); else if (m && m !== 'none') { const g = K.music(m, o.dur); o.beatLen = g.beat; g.notes.forEach(q => voiceNote(mus, q)); }
+    if (m && !src) { const dl = Math.round((o.beatLen || .5) * .75 * SR); for (let i = dl; i < N; i++) mus[i] += mus[i - dl] * .22; }
+    const norm = (b, t) => { let p = 0; for (let i = 0; i < b.length; i += 3) { const x = Math.abs(b[i]); if (x > p) p = x; } if (p > 1e-4) { const g = t / p; for (let i = 0; i < b.length; i++) b[i] *= g; } };
+    if (m) norm(mus, .62 * clamp(num(m.volume, 1), 0, 1.5));
+    const talk = S.some(s => s.voice);
+    S.forEach((s, i) => {
+      if (s.voice) mix(a, s.voice, s.start + .15, 1);
+      const clips = [s.bg && s.bg.src && K.isClip(s.bg.src) ? s.bg : null, ...s.items.filter(x => x.type === 'clip')].filter(Boolean); if (s.audio !== false) clips.forEach(c => { if (c.audio === false || c.mute || !inp.audio[c.src]) return; s.loud = true; if (!c.speed || +c.speed === 1) mix(a, inp.audio[c.src], s.start + (c.at || 0), clamp(c.volume == null ? .9 : +c.volume || 0, 0, 1.5), +c.from || 0, s.dur - (c.at || 0)); });
+      if (spec.sfx !== false && s.sfx !== false) {
+        if (i && s.trDur) voiceNote(a, [Math.max(0, s.start - .12), 0, s.trDur + .25, s.tr === 'fade' ? .1 : .3, 'whoosh']);
+        s.items.forEach(it => { const t = s.start + it.at; if (it.sfx) voiceNote(a, [t, 0, it.sfx === 'riser' ? 1.5 : .8, .4, it.sfx === true ? 'pop' : String(it.sfx)]); else if (it.type === 'burst' || it.type === 'big') voiceNote(a, [t, 0, 1, .35, 'boom']); else if (it.type === 'badge' || it.type === 'emoji' || it.type === 'cta') voiceNote(a, [t, 0, .1, .22, 'pop']); else if (it.type === 'list') (it.items || []).slice(0, 8).forEach((x, k) => voiceNote(a, [t + k * (+it.stagger || .35), 0, .1, .2, 'pop'])); });
+        if (typeof s.sfx === 'string') voiceNote(a, [s.start, 0, 1.2, .45, s.sfx]);
       }
     });
-    const fo = Math.min(N, SR * .4);
-    for (let i = 0; i < N; i++) { let s = Math.tanh(a[i]); if (i > N - fo) s *= (N - i) / fo; a[i] = s; }
+    /* a música abaixa sozinha quando alguém fala */
+    let g = 1; const step = 480; for (let i = 0; i < N; i += step) { const t = i / SR, s = S.find(x => t >= x.start && t < x.start + x.dur), goal = s && ((s.voice && t < s.start + s.voiceDur + .2) || s.loud) ? .3 : 1; g += (goal - g) * .06; for (let j = i; j < Math.min(N, i + step); j++) a[j] += mus[j] * (talk ? g * .85 : g); }
+    const fo = Math.min(N, SR * .8); for (let i = 0; i < N; i++) { let s = Math.tanh(a[i]); if (i > N - fo) s *= (N - i) / fo; a[i] = s; }
+    /* volume ao longo do tempo: move as barras de som e a batida */
+    const L = Math.ceil(N / 1600), lv = new Float32Array(L); let mx = 1e-6; for (let i = 0; i < L; i++) { let q = 0; for (let j = i * 1600; j < Math.min(N, (i + 1) * 1600); j += 4) q += a[j] * a[j]; lv[i] = Math.sqrt(q / 400); if (lv[i] > mx) mx = lv[i]; } for (let i = 0; i < L; i++) lv[i] /= mx; o.levels = lv;
     return a;
   }
   async function pickAudio() {
@@ -82,7 +125,7 @@
 
   /* tamanhos múltiplos de 16: exigência comum dos codificadores de celular */
   async function pickVideo(o) {
-    const list = [], br = (w, h) => Math.round(clamp(w * h * o.fps * .11, 1.5e6, 9e6));
+    const list = [], br = (w, h) => Math.round(clamp(w * h * o.fps * .1, 2e6, 6e6));
     for (const [codec, mux] of [['avc1.640028', 'avc'], ['avc1.4d0028', 'avc'], ['avc1.42e028', 'avc'], ['avc1.42001f', 'avc'], ['vp09.00.40.08', 'vp9']])
       for (const s of [1, 2 / 3]) {
         const width = Math.max(16, Math.round(o.w * o.k * s / 16) * 16), height = Math.max(16, Math.round(o.h * o.k * s / 16) * 16);
@@ -94,20 +137,22 @@
   }
 
   class SceneError extends Error {}
-  async function render(o, vc, imgs, pcm, ac) {
+  async function render(o, vc, inp, pcm, ac) {
+    const imgs = inp.images;
     const { width: W, height: H } = vc.cfg, cv = new OffscreenCanvas(W, H), c = cv.getContext('2d', { alpha: false });
     const M = self.Mp4Muxer, target = new M.ArrayBufferTarget();
     const mux = new M.Muxer({ target, fastStart: 'in-memory', firstTimestampBehavior: 'offset', video: { codec: vc.mux, width: W, height: H, frameRate: o.fps }, ...(pcm && ac ? { audio: { codec: ac.mux, numberOfChannels: 2, sampleRate: SR } } : {}) });
-    let fail = null; const total = Math.round(o.dur * o.fps), v = helpers(c, o, imgs);
+    let fail = null; const total = Math.round(o.dur * o.fps), v = Object.assign(helpers(c, o, imgs), { at() {} }), T = o.scenes.length ? timeline(o, W, H, inp, v) : null;
     const enc = new VideoEncoder({ output: (ch, meta) => mux.addVideoChunk(ch, meta), error: e => { fail = e; } });
     enc.configure(vc.cfg);
     try {
       for (let i = 0; i < total; i++) {
         if (fail) throw fail;
         v.t = i / o.fps; v.p = total > 1 ? i / (total - 1) : 1; seed = 1;
-        if (c.reset) c.reset(); else cv.width = W;
+        v.dur = o.dur; if (c.reset) c.reset(); else cv.width = W;
         c.fillStyle = o.bg; c.fillRect(0, 0, W, H); c.scale(W / o.w, H / o.h);
-        try { spec.draw(c, v.t, v); } catch (e) { throw new SceneError((e && e.message || e) + ' (no segundo ' + v.t.toFixed(1) + ')'); }
+        if (T) await T.load(v.t);
+        try { if (T) T.frame(c, v.t); if (typeof spec.draw === 'function') { c.save(); v.at(c); spec.draw(c, v.t, v); c.restore(); } if (T) T.finish(c, v.t); } catch (e) { throw new SceneError((e && e.message || e) + ' (no segundo ' + v.t.toFixed(1) + ')'); }
         const f = new VideoFrame(cv, { timestamp: Math.round(i * 1e6 / o.fps), duration: Math.round(1e6 / o.fps) });
         enc.encode(f, { keyFrame: i % (o.fps * 2) === 0 }); f.close();
         if (i % 5 === 0) post({ k: 'pct', p: i / total });
@@ -126,23 +171,45 @@
     } finally { if (enc.state !== 'closed') enc.close(); }
   }
 
-  let go = null;
-  self.onmessage = e => { if (go) go(e.data); };
+  let go = null, gotFrame = null;
+  self.onmessage = e => { if (e.data && e.data.k === 'frame') { if (gotFrame) gotFrame(e.data.bmp); } else if (go) go(e.data); };
+  const askFrame = (src, t) => new Promise(r => { gotFrame = r; post({ k: 'frame', src, t }); });
+
+  /* junta cenas, transições e acabamento */
+  function timeline(o, W, H, inp, v) {
+    const S = o.scenes, mk = (w, h) => new OffscreenCanvas(w, h), U = Math.min(o.w, o.h) / 1080; S.forEach(s => { s._m = null; }); let LA = null, LB = null; const tmp = mk(Math.max(8, W >> 3), Math.max(8, H >> 3)), gr = mk(256, 256), gx = gr.getContext('2d'), id = gx.createImageData(256, 256);
+    for (let i = 0; i < id.data.length; i += 4) { const q = Math.random() * 255; id.data[i] = id.data[i + 1] = id.data[i + 2] = q; id.data[i + 3] = 255; } gx.putImageData(id, 0, 0);
+    const held = new Map(), e = { w: o.w, h: o.h, U, time: 0, total: o.dur, media: it => K.isClip(it.src) ? (held.get(it) || {}).bmp || null : inp.images[it.src] || null, level: t => o.levels ? o.levels[clamp(Math.floor(t * 30), 0, o.levels.length - 1)] : 0, beat: () => o.beatLen ? Math.exp(-((e.time % o.beatLen) / o.beatLen) * 5) : e.level(e.time) * .6 };
+    e.custom = (c, sc, t) => { const g = [v.t, v.p, v.dur]; v.t = t; v.p = clamp(t / sc.dur); v.dur = sc.dur; try { sc.draw(c, t, v); } finally { [v.t, v.p, v.dur] = g; } };
+    const at = t => { let i = S.length - 1; while (i > 0 && t < S[i].start) i--; const s = S[i], lt = t - s.start, tr = i && lt < s.trDur; return { s, lt, prev: tr ? S[i - 1] : null, p: tr ? lt / s.trDur : 1 }; };
+    const paint = (L, s, t) => { const x = L.getContext('2d', { alpha: false }); if (x.reset) x.reset(); else L.width = W; x.scale(W / o.w, H / o.h); K.drawScene(x, e, s, t); };
+    return {
+      async load(t) {
+        const a = at(t); for (const [s, lt] of [[a.s, a.lt], a.prev ? [a.prev, a.prev.dur + a.lt] : null].filter(Boolean)) for (const it of [s.bg && s.bg.src ? s.bg : null, ...s.items]) {
+          if (!it || !it.src || !K.isClip(it.src)) continue; const inf = inp.clips[it.src]; if (!inf) continue; let q = (+it.from || 0) + Math.max(0, lt - (it.at || 0)) * num(it.speed, 1); const span = Math.max(.1, inf.dur - (+it.from || 0)); if (q > inf.dur - .05) q = (+it.from || 0) + ((q - (+it.from || 0)) % span); q = Math.max(0, Math.min(q, inf.dur - .04));
+          const h = held.get(it); if (h && Math.abs(h.t - q) < .012) continue; const bmp = await askFrame(it.src, q); if (bmp) { if (h && h.bmp) h.bmp.close(); held.set(it, { t: q, bmp }); }
+        }
+      },
+      frame(c, t) { e.time = t; const a = at(t); if (!a.prev) { K.drawScene(c, e, a.s, a.lt); return; } LA = LA || mk(W, H); LB = LB || mk(W, H); paint(LA, a.prev, a.prev.dur + a.lt); paint(LB, a.s, a.lt); c.save(); c.setTransform(1, 0, 0, 1, 0, 0); K.transition(c, e, a.s.tr, LA, LB, a.p, W, H, a.s.P); c.restore(); },
+      finish(c, t) { const a = at(t); K.finish(c, e, o.fx.concat(a.s.fx), a.s, t, W, H, tmp, gr); }
+    };
+  }
   self.__start = async () => {
     try {
       if (!self.VideoEncoder || !self.OffscreenCanvas) throw new Error('SEM_CODEC');
       const o = normalize();
-      const inp = await new Promise(r => { go = r; post({ k: 'need', images: o.images }); });
+      const m = spec.music, inp = await new Promise(r => { go = r; post({ k: 'need', named: o.images, media: K.sources(spec, o.scenes), music: m && m.src ? String(m.src) : '', say: o.scenes.map(s => s.say), rate: +spec.voiceRate || 1 }); });
+      schedule(o, inp.voice || []);
       if (inp.font && self.FontFace) try { const f = new FontFace('Figtree', inp.font, { weight: '300 900' }); await f.load(); self.fonts.add(f); } catch (e) { /* usa a fonte do sistema */ }
       let pcm = null, ac = null;
-      try { pcm = audioTrack(o); } catch (e) { throw new SceneError('som: ' + e.message); }
+      try { pcm = audioTrack(o, inp); } catch (e) { throw new SceneError('som: ' + e.message); }
       if (pcm) ac = await pickAudio();
       const tries = await pickVideo(o); if (!tries.length) throw new Error('SEM_CODEC');
       let last = null;
       for (const vc of tries) {
         try {
-          const r = await render(o, vc, inp.images, pcm, ac);
-          post({ k: 'done', buf: r.buf, w: r.W, h: r.H, dur: o.dur, codec: vc.mux, audio: pcm ? (ac ? ac.mux : 'nenhum') : '' }, [r.buf]); return;
+          const r = await render(o, vc, inp, pcm, ac);
+          post({ k: 'done', buf: r.buf, w: r.W, h: r.H, dur: o.dur, codec: vc.mux, audio: pcm ? (ac ? ac.mux : 'nenhum') : '', mute: o.scenes.some(s => s.say) && !o.scenes.some(s => s.voice) }, [r.buf]); return;
         } catch (e) { if (e instanceof SceneError) throw e; last = e; }
       }
       throw last;

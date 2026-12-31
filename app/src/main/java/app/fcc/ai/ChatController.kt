@@ -19,11 +19,12 @@ class ChatController(private val ctx: Context, private val host: Host) {
         fun js(code: String)
         fun pickFolder(convId: String)
         fun pickAttachment()
-        fun openAdmin()
+        fun openAdmin(view: String = "")
         fun openTerminal()
         fun openUrl(url: String)
         fun copy(text: String)
         fun retryExtraction()
+        fun speak(id: String, text: String, rate: Float)
         fun exportVideo(file: File, share: Boolean)
     }
 
@@ -43,6 +44,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
     private val notices = ArrayList<Map<String, Any?>>()
     private var busy: Map<String, Any?>? = null
     private var started = false
+    @Volatile private var model = ""                     // modelo padrão do FCC, mostrado na tela
     private val noticeFile = File(ctx.filesDir, "notices.json")
 
     init { loadNotices(); FccServer.listener = { st, msg -> ui.post { onServerState(st, msg) } } }
@@ -67,6 +69,12 @@ class ChatController(private val ctx: Context, private val host: Host) {
     }
 
     fun onBackground() { if (started) syncQuiet(store.active()) }
+
+    /** Relê qual modelo está em uso (servidor pronto, painel de provedores fechado). */
+    fun refreshModel() {
+        if (FccServer.state != FccServer.State.READY) return
+        filePool.execute { val m = ProviderCheck.check(FccServer.port).model; if (m.isNotEmpty() && m != model) { model = m; ui.post { pushState() } } }
+    }
 
     fun shutdown() {
         turns.values.forEach { it.runner?.stop() }
@@ -96,7 +104,8 @@ class ChatController(private val ctx: Context, private val host: Host) {
             "useInternal" -> useInternal(store.active())
             "syncNow" -> syncManual(store.active())
             "report" -> showReport(store.active())
-            "admin" -> host.openAdmin()
+            "admin" -> host.openAdmin(if (m["focus"] == "models") "/model_config" else "")
+            "tts" -> host.speak(m["id"] as? String ?: "", (m["text"] as? String ?: "").take(3000), (m["rate"] as? Number)?.toFloat() ?: 1f)
             "restartServer" -> FccServer.restart(ctx)
             "terminal" -> host.openTerminal()
             "serverLog" -> showServerLog()
@@ -191,6 +200,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
                 }
                 // 1b) o provedor do modelo padrão está configurado? (evita 10 tentativas silenciosas)
                 val pc = ProviderCheck.check(FccServer.port)
+                if (pc.model.isNotEmpty()) model = pc.model
                 if (!pc.ready) {
                     synchronized(am) { am.blocks.add(Block("error", text = pc.message)) }
                     finishTurn(c, am, turn, null); return@Thread
@@ -209,16 +219,17 @@ class ChatController(private val ctx: Context, private val host: Host) {
                 Proot.prepareRootfs(ctx)
                 val ws = Workspace.dir(ctx, c.id).apply { mkdirs() }
                 val mode = prefs.getString("mode", "auto") ?: "auto"
+                val level = (prefs.getString("level", "high") ?: "high").takeIf { it in Prompts.LEVELS } ?: "high"
                 val inner = ArrayList<String>()
                 inner += listOf("/root/.local/bin/fcc-claude", "-p", "--output-format", "stream-json", "--verbose",
                     "--include-partial-messages",
                     // sem isto o Claude Code repetiria a 1ª instrução da conversa mesmo depois de alternar Chat/Code
-                    "--system-prompt-snapshot", "off")
+                    "--system-prompt-snapshot", "off", "--effort", level)
                 val video = if (Prompts.wantsVideo(prompt) || msgsOf(c.id).any { it.role == "assistant" && it.plainText().contains("```video") }) "\n\n" + Prompts.VIDEO else ""
                 // Chat: instrução curta e poucas ferramentas = resposta mais rápida e nada é alterado nos arquivos
                 inner += if (chat) listOf("--permission-mode", "default", "--tools", "Read,WebSearch,WebFetch", "--strict-mcp-config",
-                    "--allowedTools", "WebSearch,WebFetch", "--system-prompt", Prompts.chat() + video)
-                else listOf("--permission-mode", mode, "--append-system-prompt", Prompts.CODE + video)
+                    "--allowedTools", "WebSearch,WebFetch", "--system-prompt", Prompts.chat(level) + video)
+                else listOf("--permission-mode", mode, "--append-system-prompt", Prompts.code(level) + video)
                 c.claudeSession?.let { inner += listOf("--resume", it) }
                 inner += listOf("--", prompt)
                 val guestEnv = arrayListOf("HOST=127.0.0.1", "PORT=${FccServer.port}", "IS_SANDBOX=1")
@@ -444,7 +455,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
                     while (target.exists()) { val dot = name.lastIndexOf('.'); target = File(dir, if (dot > 0) name.substring(0, dot) + "-$n" + name.substring(dot) else "$name-$n"); n++ }
                     ctx.contentResolver.openInputStream(u)?.use { i -> target.outputStream().use { o ->
                         val buf = ByteArray(1 shl 16); var total = 0L
-                        while (true) { val r = i.read(buf); if (r < 0) break; total += r; if (total > 50L * 1024 * 1024) throw java.io.IOException("Arquivo maior que 50 MB"); o.write(buf, 0, r) }
+                        while (true) { val r = i.read(buf); if (r < 0) break; total += r; if (total > 200L * 1024 * 1024) throw java.io.IOException("Arquivo maior que 200 MB"); o.write(buf, 0, r) }
                     } } ?: throw java.io.IOException("Não foi possível abrir o arquivo")
                     out.add(mapOf("name" to target.name, "path" to "anexos/${target.name}"))
                 } catch (e: Exception) { ui.post { toast("Anexo não adicionado: ${e.message}") } }
@@ -457,6 +468,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
     private fun setSetting(key: String, value: Any?) {
         when (key) {
             "mode" -> (value as? String)?.takeIf { it in setOf("auto", "bypassPermissions", "acceptEdits") }?.let { prefs.edit().putString("mode", it).apply() }
+            "level" -> (value as? String)?.takeIf { it in Prompts.LEVELS }?.let { prefs.edit().putString("level", it).apply() }
             "mascot" -> prefs.edit().putBoolean("mascot", value == true).apply()
             "theme" -> (value as? String)?.takeIf { it in setOf("auto", "dark", "light") }?.let { prefs.edit().putString("theme", it).apply() }
         }
@@ -464,6 +476,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
     }
 
     private fun onServerState(st: FccServer.State, msg: String) {
+        if (st == FccServer.State.READY) refreshModel()
         if (st == FccServer.State.FAILED) addNotice("O assistente interno não iniciou: ${msg.take(160)}")
         pushState()
     }
@@ -522,7 +535,8 @@ class ChatController(private val ctx: Context, private val host: Host) {
             "server" to mapOf("state" to FccServer.state.name, "port" to FccServer.port, "msg" to FccServer.lastError.take(160)),
             "gen" to mapOf("running" to turns.containsKey(c.id), "convId" to if (turns.containsKey(c.id)) c.id else ""),
             "notices" to notices,
-            "settings" to mapOf("mode" to (prefs.getString("mode", "auto") ?: "auto"), "theme" to (prefs.getString("theme", "auto") ?: "auto")),
+            "model" to model,
+            "settings" to mapOf("level" to (prefs.getString("level", "high") ?: "high"), "mode" to (prefs.getString("mode", "auto") ?: "auto"), "theme" to (prefs.getString("theme", "auto") ?: "auto")),
             "mascot" to prefs.getBoolean("mascot", true),
         )
     }

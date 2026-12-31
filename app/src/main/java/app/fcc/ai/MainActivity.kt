@@ -80,6 +80,10 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
     private var adminWeb: WebView? = null
     private var adminBar: LinearLayout? = null
     private var adminUrl = ""
+    private var adminView = ""
+    private var tts: android.speech.tts.TextToSpeech? = null
+    private var ttsReady: Boolean? = null
+    private val ttsQueue = ArrayList<() -> Unit>()
     private var adminOk = false
     private val popups = mutableListOf<WebView>()
     private var lastExternalUrl = ""
@@ -121,6 +125,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         popups.clear()
         Rootfs.detach(this)
         adminWeb?.destroy()
+        tts?.shutdown()
         termSession?.finishIfRunning()
         if (isFinishing) {
             controller.shutdown()
@@ -227,6 +232,47 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         }.start()
     }
 
+    /** Narração: a voz do próprio Android grava um WAV, que a interface mistura no vídeo. Sem voz, responde null. */
+    override fun speak(id: String, text: String, rate: Float) {
+        fun reply(b64: String?) = js("FCC.tts(${MiniJson.stringify(id)}, ${MiniJson.stringify(b64)})")
+        val work: () -> Unit = work@{
+            val t = tts
+            if (ttsReady != true || t == null || text.isBlank()) { reply(null); return@work }
+            val f = java.io.File(cacheDir, "tts-$id.wav")
+            t.setSpeechRate(rate.coerceIn(0.6f, 1.6f))
+            if (t.synthesizeToFile(text, Bundle(), f, id) != android.speech.tts.TextToSpeech.SUCCESS) reply(null)
+        }
+        when (ttsReady) {
+            null -> {
+                ttsQueue.add(work)
+                if (tts == null) tts = android.speech.tts.TextToSpeech(this) { st -> ui.post { startTts(st == android.speech.tts.TextToSpeech.SUCCESS) } }
+            }
+            else -> work()
+        }
+    }
+
+    private fun startTts(ok: Boolean) {
+        val t = tts
+        var ready = false
+        if (ok && t != null) {
+            val lang = t.setLanguage(java.util.Locale("pt", "BR"))
+            ready = lang >= android.speech.tts.TextToSpeech.LANG_AVAILABLE
+            t.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                override fun onStart(id: String) {}
+                override fun onDone(id: String) = finish(id, true)
+                @Deprecated("Deprecated in Java") override fun onError(id: String) = finish(id, false)
+                private fun finish(id: String, good: Boolean) {
+                    val f = java.io.File(cacheDir, "tts-$id.wav")
+                    val b64 = if (good && f.length() > 44) android.util.Base64.encodeToString(f.readBytes(), android.util.Base64.NO_WRAP) else null
+                    f.delete()
+                    js("FCC.tts(${MiniJson.stringify(id)}, ${MiniJson.stringify(b64)})")
+                }
+            })
+        }
+        ttsReady = ready
+        ttsQueue.forEach { it() }; ttsQueue.clear()
+    }
+
     private fun copyTo(file: java.io.File, uri: Uri) {
         val out = contentResolver.openOutputStream(uri) ?: throw java.io.IOException("sem acesso ao destino")
         out.use { o -> file.inputStream().use { it.copyTo(o) } }
@@ -331,7 +377,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         return true
     }
 
-    override fun openAdmin() {
+    override fun openAdmin(view: String) {
+        adminView = view
         if (adminOverlay == null) {
             val ov = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isClickable = true }
             val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(4), dp(4), 0) }
@@ -418,7 +465,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         adminOverlay?.visibility = View.VISIBLE
     }
 
-    private fun adminTarget() = "http://127.0.0.1:${FccServer.port}/admin?t=${if (isLight()) "light" else "dark"}"
+    private fun adminTarget() = "http://127.0.0.1:${FccServer.port}/admin$adminView?t=${if (isLight()) "light" else "dark"}"
 
     private fun loadAdmin() { adminUrl = adminTarget(); adminOk = true; adminWeb?.loadUrl(adminUrl) }
 
@@ -436,6 +483,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
 
     private fun closeAdmin() {
         adminOverlay?.visibility = View.GONE
+        controller.refreshModel()
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(frame.windowToken, 0)
     }
 

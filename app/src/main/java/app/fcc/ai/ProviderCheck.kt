@@ -8,7 +8,7 @@ import java.net.URL
  * Sem isso o Claude Code tenta 10 vezes (erro 503) em silêncio. Se não der para consultar, não bloqueia.
  */
 object ProviderCheck {
-    data class Result(val ready: Boolean, val message: String = "")
+    data class Result(val ready: Boolean, val message: String = "", val model: String = "")
 
     /** Lê a configuração do FCC Server (somente local). */
     fun check(port: Int): Result = try {
@@ -28,14 +28,14 @@ object ProviderCheck {
         val providerId = model.substringBefore('/')
         val entry = (root["provider_status"] as? List<Any?>)?.firstNotNullOfOrNull { p ->
             (p as? Map<String, Any?>)?.takeIf { it["provider_id"] == providerId }
-        } ?: return Result(true)
-        if (entry["status"] == "configured") return Result(true)
+        } ?: return Result(true, model = model)
+        if (entry["status"] == "configured") return Result(true, model = model)
         val name = entry["display_name"] as? String ?: providerId
         val what = when (entry["status"]) {
             "missing_key" -> "ainda não tem chave de API"
             "missing_url" -> "ainda não tem o endereço configurado"
             else -> "ainda não está configurado"
         }
-        return Result(false, "O provedor do modelo padrão ($name) $what. Abra “Provedores e APIs” para conectar um provedor ou entrar com sua conta, e escolha o modelo.")
+        return Result(false, "O provedor do modelo padrão ($name) $what. Abra “Provedores e APIs” para conectar um provedor ou entrar com sua conta, e escolha o modelo.", model)
     }
 }

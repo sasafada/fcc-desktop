@@ -84,7 +84,7 @@
     version: '1.0', busy: null, user: { name: '' }, mascot: true,
     conv: { id: '', name: 'Nova conversa', folder: { kind: 'none', name: '' }, sync: { state: 'idle', last: 0, summary: '' }, kind: 'code' },
     convs: [], server: { state: 'starting', port: 0, msg: '' }, gen: { running: false, convId: '' },
-    notices: [], settings: { mode: 'auto', theme: 'dark' },
+    notices: [], settings: { mode: 'auto', theme: 'dark', level: 'high' }, model: '',
   };
   let msgs = [];
   let view = 'chat';
@@ -181,9 +181,29 @@
     const st = (S.conv.sync || {}).state, none = !S.conv.folder || S.conv.folder.kind === 'none';
     const f = $('#chat-folder'); $('span', f).textContent = st === 'syncing' ? 'Sincronizando…' : folderText();
     f.className = 'chip' + (st === 'error' ? ' bad' : none ? ' ask' : '');
-    $('span', $('#mode-chip')).textContent = (MODES.find(m => m.id === (S.settings || {}).mode) || MODES[0]).t;
+    $('span', $('#mode-chip')).textContent = modelName() || 'Modelo';
     const [t, k] = srvText(); $('#chat-server').textContent = t;
     const line = $('#srvline'); line.hidden = k === 'ok'; line.className = 'srvline ' + k;
+  }
+
+  /* ---------- Modelo e esforço ---------- */
+  const LEVELS = [['low', 'Rápido', 'Responde logo. Bom para perguntas simples.'], ['high', 'Caprichado', 'Pensa antes, revisa e entrega completo.'], ['max', 'Máximo', 'Compara caminhos e se corrige. Demora e gasta mais.']];
+  const modelName = () => String(S.model || '').split('/').pop().replace(/:.*$/, '').replace(/^(nvidia|meta|openai|google)[-_.]/i, '');
+  function levelNodes(box) {
+    const cur = (S.settings || {}).level || 'high'; box.textContent = '';
+    const seg = el('div', 'seg'), tip = el('p', 'tip', (LEVELS.find(l => l[0] === cur) || LEVELS[1])[2]);
+    LEVELS.forEach(([id, t]) => { const b = el('button', id === cur ? 'on' : '', t); b.type = 'button'; b.addEventListener('click', () => { setting('level', id); levelNodes(box); }); seg.appendChild(b); });
+    box.append(seg, tip); return box;
+  }
+  function modelRow() {
+    const b = el('button', 'row', ic('plug') + '<span class="rt"><b>' + esc(modelName() || 'Escolher modelo') + '</b><small>' + (S.model ? 'Provedor: ' + esc(String(S.model).split('/')[0]) + ' · toque para trocar' : 'Toque para escolher') + '</small></span>' + ic('next', 'dim'));
+    b.type = 'button'; b.addEventListener('click', () => { closeSheet(); N.post({ a: 'admin', focus: 'models' }); }); return b;
+  }
+  function brainSheet() {
+    const box = el('div', 'brain'), h = t => el('h4', '', t);
+    box.append(h('Modelo de IA'), modelRow(), el('p', 'tip', 'É o que mais muda a qualidade. Modelos maiores escrevem melhor e montam vídeos mais ricos.'), h('Esforço'), levelNodes(el('div')));
+    if (kindOf() === 'code') box.append(h('Permissões'), modeNodes(el('div'), closeSheet));
+    openSheet({ title: 'Inteligência', node: box });
   }
 
   /* ---------- Chat | Code ---------- */
@@ -207,17 +227,24 @@
 
   /* ---------- Vídeo ---------- */
   function videoSheet() {
-    const box = el('div', '', '<label class="fl" for="vd-t">Sobre o que é o vídeo?</label><textarea id="vd-t" class="field" rows="3" placeholder="Ex.: promoção de pães da minha padaria, com preço e música alegre"></textarea><label class="fl">Formato</label><div class="seg" id="vd-f"></div><label class="fl">Duração</label><div class="seg" id="vd-d"></div>');
-    const pick = { f: 0, d: 1 }, F = [['Vertical', 'vertical (1080x1920)'], ['Quadrado', 'quadrado (1080x1080)'], ['Horizontal', 'horizontal (1920x1080)']], D = [['5 s', 5], ['10 s', 10], ['20 s', 20], ['30 s', 30]];
+    const box = el('div', '', '<label class="fl" for="vd-t">Sobre o que é o vídeo?</label><textarea id="vd-t" class="field" rows="3" placeholder="Ex.: promoção de pães da minha padaria. Quanto mais detalhes (preço, público, estilo), melhor"></textarea><label class="fl">Formato</label><div class="seg" id="vd-f"></div><label class="fl">Duração</label><div class="seg" id="vd-d"></div><label class="fl">Voz</label><div class="seg" id="vd-v"></div>');
+    const pick = { f: 0, d: 1, v: 0 }, F = [['Vertical', 'vertical (1080x1920)'], ['Quadrado', 'quadrado (1080x1080)'], ['Horizontal', 'horizontal (1920x1080)']], D = [['10 s', 10], ['20 s', 20], ['40 s', 40], ['60 s', 60]], V = [['Só música', ''], ['Com narração', ', com narração e legendas']];
     const seg = (sel, list, key) => { const g = $(sel, box); list.forEach((x, i) => { const b = el('button', i === pick[key] ? 'on' : '', x[0]); b.type = 'button'; b.addEventListener('click', () => { pick[key] = i; $$('button', g).forEach((q, k) => q.classList.toggle('on', k === i)); }); g.appendChild(b); }); };
-    seg('#vd-f', F, 'f'); seg('#vd-d', D, 'd');
+    seg('#vd-f', F, 'f'); seg('#vd-d', D, 'd'); seg('#vd-v', V, 'v');
     openSheet({ title: 'Criar vídeo MP4', node: box, focus: '#vd-t', actions: [{ label: 'Criar vídeo', kind: 'primary', icon: 'film', keep: true, onClick: () => {
       const t = $('#vd-t').value.trim(); if (!t) { toast('Conte sobre o que é o vídeo.'); $('#vd-t').focus(); return; }
       if (S.gen.running) { toast('Aguarde a resposta terminar.'); return; }
-      closeSheet(); send('Crie um vídeo ' + F[pick.f][1] + ' de ' + D[pick.d][1] + ' segundos: ' + t);
+      closeSheet(); send('Crie um vídeo ' + F[pick.f][1] + ' de ' + D[pick.d][1] + ' segundos' + V[pick.v][1] + ': ' + t);
     } }] });
   }
-  window.Video.init({ N, el, ic, esc, toast, size: sizeFmt, send: t => send(t), changed: () => scrollBottom(false) });
+  /* cena com erro: pede a correção sozinho, no máximo 2 vezes por pedido */
+  let fixes = 0;
+  function autofix(conv, err) {
+    if (conv !== S.conv.id || S.gen.running || fixes >= 2) return;
+    fixes++; toast('Corrigindo o vídeo…');
+    send('O vídeo deu este erro: "' + err + '". Corrija e mande o bloco de vídeo completo de novo.', true);
+  }
+  window.Video.init({ N, el, ic, esc, toast, size: sizeFmt, send: t => send(t), autofix, changed: () => scrollBottom(false) });
 
   /* ---------- Markdown / Código ---------- */
   const PURIFY = { FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select', 'iframe', 'object', 'embed', 'link', 'meta'], FORBID_ATTR: ['style', 'srcset'], ALLOW_DATA_ATTR: false };
@@ -408,8 +435,9 @@
     });
     syncSend();
   }
-  function send(textOverride) {
+  function send(textOverride, auto) {
     if (S.gen.running) return;
+    if (!auto) fixes = 0;
     const ta = $('#input');
     const text = String(textOverride != null ? textOverride : ta.value).trim();
     if (!text && !pending.length) return;
@@ -428,7 +456,8 @@
   $('#send-btn').addEventListener('click', () => { if (S.gen.running) N.post({ a: 'stop' }); else send(); });
   $('#attach-btn').addEventListener('click', () => openSheet({ title: 'Adicionar', actions: [
     { label: 'Anexar foto ou arquivo', icon: 'file', onClick: () => N.post({ a: 'attach' }) },
-    { label: 'Criar vídeo MP4', icon: 'film', keep: true, onClick: () => videoSheet() }] }));
+    { label: 'Criar vídeo MP4', icon: 'film', keep: true, onClick: () => videoSheet() },
+    { label: 'Editar um vídeo meu', icon: 'edit', onClick: () => { const t = $('#input'); if (!t.value.trim()) { t.value = 'Edite o vídeo anexado: corte as melhores partes e coloque títulos, transições e música.'; autosize(); } N.post({ a: 'attach' }); } }] }));
   $('#busy-retry').addEventListener('click', () => N.post({ a: 'retryExtract' }));
 
   /* ---------- Pasta / Sugestões ---------- */
@@ -532,14 +561,15 @@
   function renderSettings() {
     const seg = $('#theme-seg'), th = (S.settings || {}).theme || 'dark'; seg.textContent = '';
     THEMES.forEach(([id, t]) => { const b = el('button', th === id ? 'on' : '', t); b.type = 'button'; b.addEventListener('click', () => setting('theme', id)); seg.appendChild(b); });
-    modeNodes($('#mode-list'));
+    modeNodes($('#mode-list')); levelNodes($('#level-box'));
+    $('#model-sub').textContent = S.model ? 'Em uso: ' + modelName() : 'Conectar conta, chave de API e modelo';
     const [t, k] = srvText();
     $('#srv-title').textContent = t;
     $('#srv-sub').textContent = S.server.state === 'READY' ? 'Rodando neste aparelho' : (S.server.msg || 'Aguarde alguns instantes');
     $('#srv-dot').className = k;
   }
   $('#sw-mascot').addEventListener('change', e => { S.mascot = e.target.checked; N.post({ a: 'setting', key: 'mascot', value: S.mascot }); renderChrome(); });
-  $('#mode-chip').addEventListener('click', () => openSheet({ title: 'Permissões da IA', node: modeNodes(el('div'), closeSheet) }));
+  $('#mode-chip').addEventListener('click', brainSheet);
   $('#chat-folder').addEventListener('click', () => { if (!S.conv.folder || S.conv.folder.kind === 'none') askFolder(); else go('projects'); });
 
   /* ---------- Ações dos botões data-act ---------- */
@@ -651,6 +681,7 @@
       const pre = el('pre'); pre.textContent = data.text + (data.truncated ? '\n\n… (arquivo cortado)' : '');
       openSheet({ title: name, node: pre, actions: [{ label: 'Copiar conteúdo', icon: 'copy', keep: true, onClick: () => { N.post({ a: 'copy', text: data.text }); toast('Copiado'); } }, { label: 'Fechar' }] });
     },
+    tts(id, b64) { window.Video.tts(id, b64); },
     stat(conv, path, size) { window.Video.stat(conv, path, size); },
     videoSaved(conv, path, err) { window.Video.saved(conv, path, err); if (view === 'projects') lsDir(fs.path); },
     report(text) { const pre = el('pre'); pre.textContent = text; openSheet({ title: 'Relatório da sincronização', node: pre, actions: [{ label: 'Fechar' }] }); },

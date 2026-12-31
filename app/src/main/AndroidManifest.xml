@@ -8,6 +8,10 @@
 
     <!-- Para abrir páginas de login (OAuth) no navegador / Custom Tabs -->
     <queries>
+        <!-- voz do Android, para narrar os vídeos -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />
