@@ -10,12 +10,16 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- só quando a pessoa toca em Instalar no APK que ela criou -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- só quando a pessoa grava a própria voz nos vídeos -->
+    <!-- só quando a pessoa grava a própria voz nos vídeos ou fala em vez de digitar -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <!-- Para abrir páginas de login (OAuth) no navegador / Custom Tabs -->
     <queries>
+        <!-- falar em vez de digitar -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
         <!-- voz do Android, para narrar os vídeos -->
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />

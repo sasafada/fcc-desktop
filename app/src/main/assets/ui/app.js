@@ -269,7 +269,7 @@
   }));
 
   /* cada aba tem as próprias conversas: o Android abre a última dela e manda as mensagens */
-  function toKind(k) { if (k === kindOf()) return; msgs = []; pending = []; draft = null; renderPending(); S.conv = Object.assign({}, S.conv, { id: '', kind: k, name: '' }); renderChatHeader(); renderMsgs(true); N.post({ a: 'kind', kind: k }); }
+  function toKind(k) { if (k === kindOf()) return; Ditado.cancel(); msgs = []; pending = []; draft = null; renderPending(); S.conv = Object.assign({}, S.conv, { id: '', kind: k, name: '' }); renderChatHeader(); renderMsgs(true); N.post({ a: 'kind', kind: k }); }
   const KIND = { chat: 'Chat', code: 'Code', game: 'Jogos' }, KIC = { chat: 'msgs', code: 'code', game: 'game' };
   /* misturar conversas só quando a pessoa pede: levar esta para outra aba, ou trazer o texto de outra para cá */
   function moveSheet() { openSheet({ title: 'Levar para outra aba', html: '<p>A conversa inteira muda de aba e continua de onde parou.</p>', actions: ['chat', 'code', 'game'].filter(k => k !== kindOf()).map(k => ({ label: KIND[k], icon: KIC[k], onClick: () => { S.conv = Object.assign({}, S.conv, { kind: k }); N.post({ a: 'kindMove', kind: k }); renderChatHeader(); toast('Agora em ' + KIND[k]); } })) }); }
@@ -549,6 +549,7 @@
   function syncSend() { $('#send-btn').disabled = !S.gen.running && !$('#input').value.trim() && !pending.length; }
   function autosize() { const t = $('#input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 160) + 'px'; syncSend(); }
   $('#input').addEventListener('input', autosize);
+  const Ditado = window.Ditado({ $, N, toast, autosize });
   function renderPending() {
     const r = $('#attachments-row'); r.textContent = '';
     pending.forEach((f, i) => {
@@ -560,7 +561,7 @@
   }
   function send(textOverride, auto) {
     if (S.gen.running) return;
-    if (!auto) fixes = 0;
+    if (!auto) { fixes = 0; Ditado.cancel(); }
     const said = String(textOverride != null ? textOverride : $('#input').value), wants = BUILD_RX.test(said) && !/v[ií]deo|roteiro|ideias?\s+(de|para|pra)|\btextos?\b|\blistas?\b|\bresumo|\bnomes?\b/i.test(said), isGame = /\b(jogos?|joguinhos?|games?)\b/i.test(said);
     if (!auto && !pending.length && textOverride == null && Studio.shortcut(said.trim())) { $('#input').value = ''; autosize(); return; }
     if (!auto && wants && (kindOf() === 'chat' || (kindOf() === 'code' && isGame && !msgs.length) || (kindOf() === 'game' && !isGame && !msgs.length))) { const files = pending.slice(); toBuild(isGame, () => { pending = files; if (textOverride == null) { $('#input').value = ''; autosize(); } send(said, true); }); return; }
@@ -726,6 +727,7 @@
     ['Como fazer um vídeo bom?', 'Conte a história com detalhes: quem são os personagens, onde acontece, qual é o problema e como termina. Depois peça ajustes, como “deixe o final mais engraçado”.'],
     ['Como deixar a voz melhor?', 'Em Configurações, abra Voz dos vídeos e escolha De IA. Precisa de uma chave do Google AI Studio, que tem plano grátis. Ou toque em Editar falas no vídeo e grave com a sua própria voz.'],
     ['Como mudar uma fala do vídeo?', 'Toque em Editar falas, mude o texto e toque em Gravar vídeo de novo. Não gasta mensagens da IA.'],
+    ['Dá para falar em vez de digitar?', 'Sim. Toque no microfone ao lado do botão de enviar e fale. O texto aparece no campo para você conferir e enviar. Toque de novo para parar. Quem transcreve é o serviço de voz do seu celular, que costuma ser o do Google.'],
     ['O vídeo saiu sem voz', 'Instale a voz em português: no Android, procure por “conversão de texto em voz” nas configurações e baixe Português (Brasil). Depois peça o vídeo de novo.'],
     ['Onde ficam meus vídeos e arquivos?', 'Em Projetos e arquivos. Nos vídeos, toque em “Salvar na galeria” para guardar em Filmes/Sasa AI. Desinstalar o app apaga o que estiver só na pasta interna.']];
   function renderDonate() {
@@ -938,6 +940,7 @@
     models(d) { catBusy = false; if (d.error) catErr = d.error; else { cat = d; catErr = ''; if (d.default) S.model = d.default; } if (drawModels) drawModels(); renderChrome(); },
     games(l) { Studio.games(l); }, apkInfo(d) { Studio.apkInfo(d); }, apkDone(d) { Studio.apkDone(d); }, apkInstalled() { toast('Instalado. O ícone já está no celular.'); closeSheet(); },
     ghInfo(d) { Studio.ghInfo(d); }, ghConnected(d) { Studio.ghConnected(d); }, ghStep(d) { Studio.ghStep(d); }, ghDone(d) { Studio.ghDone(d); },
+    heard(t, final) { Ditado.heard(t, final); }, heardEnd(err) { Ditado.ended(err); },
     adminClosed() { askModels(false); },
     keySaved(name, err) { if (err) { toast(err); const b = $('#sheet-actions .btn'); if (b && $('#k-input')) { b.disabled = false; b.textContent = 'Salvar chave'; } } else { toast(name + ' conectado'); catBusy = true; modelSheet(sheetKind); } },
     skills(list) { skills = list; if (view === 'skills') renderSkills(); },

@@ -34,6 +34,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
         fun perms(): Map<String, Boolean>
         fun askPerm(k: String)
         fun exitApp()
+        fun listen(on: Boolean, drop: Boolean)
         fun notifyDone(title: String, text: String)
     }
 
@@ -165,6 +166,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
             "voiceSet" -> filePool.execute { pushVoice(Voz.set(ctx, m)) }
             "aiTts" -> voicePool.execute { aiVoice(m) }
             "videoEdit" -> filePool.execute { saveLines(m) }
+            "listen" -> if (m["on"] == true) host.askMic { ok -> if (ok) host.listen(true, false) else host.js("FCC.heardEnd(${MiniJson.stringify("Sem o microfone não dá para ouvir. Libere nas permissões do app.")})") } else host.listen(false, m["drop"] == true)
             "recStart" -> recStart(m)
             "recStop" -> Voz.stop()
             "recDel" -> filePool.execute { voiceFile(m)?.delete(); videoStat(m["conv"] as? String ?: "", m["path"] as? String ?: "") }

@@ -131,7 +131,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
 
     override fun onPause() { adminWeb?.onPause(); obraWeb?.onPause(); super.onPause() }
 
-    override fun onStop() { controller.onBackground(); super.onStop() }
+    override fun onStop() { listen(false, false); controller.onBackground(); super.onStop() }
 
     override fun onDestroy() {
         popups.forEach { try { it.destroy() } catch (_: Exception) {} }
@@ -140,7 +140,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         controller.release()
         Rootfs.detach(this)
         adminWeb?.destroy(); obraWeb?.destroy()
-        tts?.shutdown()
+        tts?.shutdown(); ear?.destroy(); ear = null
         termSession?.finishIfRunning()
         if (isFinishing) {
             controller.shutdown()
@@ -389,6 +389,64 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
 
     override fun keepScreen(on: Boolean) {
         ui.post { if (on) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+
+    // ---- falar em vez de digitar (serviço de voz do próprio Android)
+    private var ear: android.speech.SpeechRecognizer? = null
+    private var hearing = false      // a pessoa ainda quer ser ouvida
+    private var earRun = 0           // avisos de uma escuta antiga são ignorados
+
+    private fun earEnd(err: String?) { hearing = false; earRun++; ear?.destroy(); ear = null; js("FCC.heardEnd(${MiniJson.stringify(err)})") }
+
+    override fun listen(on: Boolean, drop: Boolean) {
+        if (!on) {
+            hearing = false
+            if (drop) { earRun++; ear?.destroy(); ear = null } else ear?.stopListening()   // ainda entrega o último trecho
+            return
+        }
+        if (!android.speech.SpeechRecognizer.isRecognitionAvailable(this)) { earEnd("Este celular não tem serviço de voz. Use o microfone do teclado."); return }
+        ear?.destroy(); ear = null; hearing = true; hear(++earRun)
+    }
+
+    private fun hear(run: Int) {
+        val i = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault().toLanguageTag())
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
+        if (Build.VERSION.SDK_INT >= 33) i.putExtra(android.speech.RecognizerIntent.EXTRA_ENABLE_FORMATTING, android.speech.RecognizerIntent.FORMATTING_OPTIMIZE_QUALITY)
+        fun text(b: Bundle?) = b?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+        try {
+            val r = ear ?: android.speech.SpeechRecognizer.createSpeechRecognizer(this).also { ear = it }
+            r.setRecognitionListener(object : android.speech.RecognitionListener {
+                override fun onPartialResults(b: Bundle?) { val t = text(b); if (run == earRun && t.isNotBlank()) js("FCC.heard(${MiniJson.stringify(t)}, false)") }
+                override fun onResults(b: Bundle?) {
+                    if (run != earRun) return
+                    val t = text(b); if (t.isNotBlank()) js("FCC.heard(${MiniJson.stringify(t)}, true)")
+                    // uma pausa na fala não encerra: continua ouvindo até a pessoa parar ou ficar em silêncio
+                    if (hearing && t.isNotBlank()) ui.post { if (run == earRun && hearing) hear(run) else if (run == earRun) earEnd(null) } else earEnd(null)
+                }
+                override fun onError(code: Int) {
+                    if (run != earRun) return
+                    earEnd(when (code) {
+                        android.speech.SpeechRecognizer.ERROR_NO_MATCH, android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> null
+                        android.speech.SpeechRecognizer.ERROR_CLIENT -> if (hearing) "O serviço de voz parou. Toque no microfone de novo." else null
+                        android.speech.SpeechRecognizer.ERROR_NETWORK, android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT, android.speech.SpeechRecognizer.ERROR_SERVER -> "Sem internet para transcrever. Confira a conexão."
+                        android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Libere o microfone para o app do Google, nas configurações do Android."
+                        android.speech.SpeechRecognizer.ERROR_AUDIO -> "O microfone está ocupado por outro app."
+                        12, 13 -> "O serviço de voz não tem o seu idioma instalado."
+                        else -> "O serviço de voz falhou ($code). Toque no microfone de novo."
+                    })
+                }
+                override fun onReadyForSpeech(b: Bundle?) {}
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(v: Float) {}
+                override fun onBufferReceived(b: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onEvent(t: Int, b: Bundle?) {}
+            })
+            r.startListening(i)
+        } catch (e: Exception) { earEnd("Não consegui usar o microfone: ${e.message}") }
     }
 
     private var micDone: ((Boolean) -> Unit)? = null

@@ -25,7 +25,7 @@ window.Tour = function (H) {
       [['notif', 'bell', 'Avisar quando terminar', 'Mostra uma notificação quando a criação fica pronta.'], ['power', 'moon', 'Trabalhar com a tela apagada', 'Evita que o Android pare a IA no meio. Pode gastar mais bateria enquanto ela trabalha.']].forEach(([k, i, t, d]) => {
         const r = el('div', '', row(i, t, d)).firstChild, ok = !!P[k], q = ok ? el('span', 't-ok', ic('check') + 'Ativo') : btn('Permitir', '', () => N.post({ a: 'perm', k })); r.appendChild(q); b.appendChild(r);
       });
-      b.appendChild(el('p', 't-note', 'O microfone e a instalação de APKs só são pedidos se você usar esses recursos.'));
+      b.appendChild(el('p', 't-note', 'O microfone, para falar em vez de digitar, e a instalação de APKs só são pedidos quando você usar.'));
     }, go: 'Continuar' },
     { title: () => H.linked() ? 'Tudo pronto' : 'Falta só a IA', body(b) {
       if (H.linked()) { b.innerHTML = '<p class="t-lead">Sua IA já está conectada. Escolha uma aba e peça a primeira criação. Para rever esta introdução, abra Ajuda no menu.</p>'; return; }

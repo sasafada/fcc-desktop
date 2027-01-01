@@ -24,7 +24,7 @@ Conversas, projetos, preferências e chaves de acesso ficam guardados no aparelh
 
 ## 4. O que sai do seu celular
 
-Para responder, o app envia seus pedidos, a conversa e os arquivos que a IA precisar ler para o provedor que você conectou. Pesquisas na internet passam pelos sites e serviços consultados. Se você usar a voz de IA, o texto das falas vai para o Google. Se enviar ou publicar um projeto, os arquivos vão para a sua conta do GitHub, e um projeto publicado pode ser visto por qualquer pessoa. O app também consulta o GitHub para saber se há versão nova. Esses serviços podem registrar dados técnicos, como o seu endereço IP.
+Para responder, o app envia seus pedidos, a conversa e os arquivos que a IA precisar ler para o provedor que você conectou. Pesquisas na internet passam pelos sites e serviços consultados. Se você falar em vez de digitar, o áudio vai para o serviço de voz do seu celular, que pode transcrever pela internet, como faz o do Google. Se você usar a voz de IA nos vídeos, o texto das falas vai para o Google. Se enviar ou publicar um projeto, os arquivos vão para a sua conta do GitHub, e um projeto publicado pode ser visto por qualquer pessoa. O app também consulta o GitHub para saber se há versão nova. Esses serviços podem registrar dados técnicos, como o seu endereço IP.
 
 ## 5. Provedores de IA
 
