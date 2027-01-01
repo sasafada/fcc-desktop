@@ -146,6 +146,7 @@
       if (b.pct == null || b.pct < 0) { bar.classList.add('ind'); $('#busy-pct').textContent = ''; }
       else { bar.classList.remove('ind'); $('#busy-bar').style.width = Math.round(b.pct * 100) + '%'; $('#busy-pct').textContent = Math.round(b.pct * 100) + '%'; }
     }
+    Tour.state();
     const send = $('#send-btn');
     send.classList.toggle('sending', !!S.gen.running);
     send.setAttribute('aria-label', S.gen.running ? 'Parar resposta' : 'Enviar');
@@ -322,6 +323,7 @@
 
   /* cartão do que a IA criou: abrir, compartilhar, corrigir */
   const Studio = window.Estudio({ $, $$, el, ic, esc, N, S: () => S, openSheet, closeSheet, toast, makeSheet, fieldIdea, segBox, gameSheet, go: n => go(n), kind: () => kindOf(), size: sizeFmt, copy: t => { N.post({ a: 'copy', text: t }); toast('Link copiado'); }, home: () => !msgs.length, lastApp: () => { for (const m of [...msgs].reverse()) { const b = (m.blocks || []).filter(x => x.kind === 'app').pop(); if (b) return b; } return null; } });
+  const Tour = window.Tour({ $, el, ic, esc, N, S: () => S, nome: (window.APP || {}).nome || 'Sasa AI', openSheet, connect: () => connectSheet(), linked: () => !!(cat && cat.providers && cat.providers.some(p => p.ready)), after: () => { renderChrome(); renderHelp(); } });
   const checks = {};   /* conversa+arquivo → { run, errs } */
   function appCard(b) {
     const conv = S.conv.id, k = conv + b.detail, st = checks[k] || {}, jogo = b.label === 'jogo';
@@ -741,7 +743,9 @@
   function renderHelp() {
     const box = $('#help-body'); box.textContent = '';
     box.appendChild(el('h3', '', 'Dúvidas')); const q = el('div', 'card faq'); FAQ.forEach(([t, x]) => q.appendChild(el('details', '', '<summary>' + esc(t) + '</summary><p>' + esc(x) + '</p>'))); box.appendChild(q);
-    box.appendChild(el('h3', '', 'Algo deu errado?')); const s = el('div', 'card'), row = (i, t, d, fn) => { const b = el('button', 'row', ic(i) + '<span class="rt"><b>' + t + '</b><small>' + d + '</small></span>'); b.type = 'button'; b.addEventListener('click', fn); s.appendChild(b); };
+    let s = el('div', 'card'); const row = (i, t, d, fn) => { const b = el('button', 'row', ic(i) + '<span class="rt"><b>' + t + '</b><small>' + d + '</small></span>'); b.type = 'button'; b.addEventListener('click', fn); s.appendChild(b); };
+    row('play', 'Ver a introdução de novo', 'Como usar, permissões e chave da IA', () => Tour.replay()); row('file', 'Termos de uso', 'O que você aceitou ao começar', () => Tour.terms()); box.appendChild(el('h3', '', 'Começar')); box.appendChild(s);
+    box.appendChild(el('h3', '', 'Algo deu errado?')); s = el('div', 'card');
     row('copy', 'Copiar dados do problema', 'Versão, modelo e estado. Não inclui conversas nem chaves', () => { N.post({ a: 'copy', text: NOME + ' v' + S.version + '\nChat: ' + (picked('chat') || '-') + '\nCode: ' + (picked('code') || '-') + '\nAssistente: ' + S.server.state + (S.server.msg ? ' (' + S.server.msg + ')' : '') + '\n' + ((/Android [^;)]+|Chrome\/\d+/g[Symbol.match](navigator.userAgent) || []).join(' · ')) }); toast('Copiado. Cole na mensagem para o suporte.'); });
     if (APP.suporte) row('msgs', 'Falar com o suporte', 'Abre a página de suporte', () => N.post({ a: 'open', url: APP.suporte })); row('refresh', 'Reiniciar assistente', 'Resolve a maioria dos travamentos', () => act('restartServer')); box.appendChild(s);
   }
@@ -901,7 +905,7 @@
       if (typeof p.botpos === 'string') { if (botPlaced) S.botpos = keep; else { try { S.botpos = JSON.parse(p.botpos) || {}; } catch (e) { S.botpos = {}; } botPlaced = true; const ok = q => q && q.x >= 0 && q.y >= 0 && q.x <= 1 && q.y <= 1; if (ok(S.botpos.home)) home.place(S.botpos.home); if (ok(S.botpos.mate)) mate.place(S.botpos.mate); } }
       renderChrome();
       if (S.conv.id && S.conv.id !== prevId) { askedFolder[S.conv.id] = askedFolder[S.conv.id] || false; }
-      if (S.conv.id && kindOf() === 'code' && (S.conv.folder || {}).kind === 'none' && !askedFolder[S.conv.id] && !S.busy && !$('#sheet-backdrop').classList.contains('on')) {
+      if (S.conv.id && kindOf() === 'code' && (S.conv.folder || {}).kind === 'none' && !askedFolder[S.conv.id] && !S.busy && !Tour.isOn() && $('#start').hidden && !$('#sheet-backdrop').classList.contains('on')) {
         askedFolder[S.conv.id] = true; askFolder();
       }
       if (prevFolder !== (S.conv.folder || {}).kind && view === 'projects') lsDir(fs.path);
@@ -957,6 +961,7 @@ skillDone(d) { if (d.error) toast(d.error); else { closeSheet(); toast('Habilida
     report(text) { const pre = el('pre'); pre.textContent = text; openSheet({ title: 'Relatório da sincronização', node: pre, actions: [{ label: 'Fechar' }] }); },
     log(title, text) { const pre = el('pre'); pre.textContent = text; openSheet({ title, node: pre, actions: [{ label: 'Fechar' }] }); },
     back() {
+      if (Tour.isOn()) return !!Tour.back();
       if ($('#sheet-backdrop').classList.contains('on')) { closeSheet(); return true; }
       if (S.busy) return true;
       if (sidebarOpen) { closeSidebar(); return true; }

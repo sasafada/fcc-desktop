@@ -63,6 +63,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         private const val REQ_SAVE = 43
         private const val REQ_PACK = 44
         private const val REQ_MIC = 45
+        private const val REQ_NOTIF = 46
+        private const val DONE_ID = 1002
         private const val UI_URL = "https://appassets.androidplatform.net/assets/ui/index.html"
         private val TEXT_TYPES = mapOf("html" to "text/html", "htm" to "text/html", "css" to "text/css", "js" to "text/javascript", "mjs" to "text/javascript", "json" to "application/json", "svg" to "image/svg+xml", "txt" to "text/plain")
         private const val UI_HOST = "appassets.androidplatform.net"
@@ -115,7 +117,6 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         setContentView(frame)
         controller = ChatController(this, this)
         setupWeb()
-        requestNotificationPermission()
         try { startForegroundService(Intent(this, KeepAliveService::class.java)) } catch (_: Exception) {}
         if (Rootfs.isReady(this)) controller.start() else beginExtraction()
     }
@@ -123,7 +124,9 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
     override fun onResume() {
         super.onResume()
         adminWeb?.onResume(); obraWeb?.onResume()
+        getSystemService(android.app.NotificationManager::class.java).cancel(DONE_ID)
         controller.onForeground()
+        controller.pushState()   // a pessoa pode ter mudado uma permissão fora do app
     }
 
     override fun onPause() { adminWeb?.onPause(); obraWeb?.onPause(); super.onPause() }
@@ -161,11 +164,37 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         }
     }
 
-    private fun requestNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
-        }
+    override fun perms(): Map<String, Boolean> = mapOf(
+        "notif" to getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled(),
+        "power" to getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(packageName))
+
+    /** Pedidas na introdução, uma de cada vez e só quando a pessoa toca em Permitir. */
+    override fun askPerm(k: String) {
+        try {
+            if (k == "power") {
+                try { startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
+                catch (_: Exception) { startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                return
+            }
+            val p = "android.permission.POST_NOTIFICATIONS"; val sp = getSharedPreferences("fcc", Context.MODE_PRIVATE)
+            // depois de duas recusas o Android não mostra mais a pergunta: aí o caminho é a tela de ajustes
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED && (!sp.getBoolean("asked_notif", false) || shouldShowRequestPermissionRationale(p))) {
+                sp.edit().putBoolean("asked_notif", true).apply(); requestPermissions(arrayOf(p), REQ_NOTIF)
+            } else startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
+        } catch (e: Exception) { Toast.makeText(this, "Não consegui abrir os ajustes: ${e.message}", Toast.LENGTH_LONG).show() }
+    }
+
+    /** Encerra de verdade: o onDestroy desliga o assistente e o serviço. */
+    override fun exitApp() = finishAndRemoveTask()
+
+    /** Aviso de que a IA terminou, só quando o app não está na tela. */
+    override fun notifyDone(title: String, text: String) {
+        val nm = getSystemService(android.app.NotificationManager::class.java)
+        if (!nm.areNotificationsEnabled()) return
+        nm.createNotificationChannel(android.app.NotificationChannel("sasa_pronto", "Quando a IA termina", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+        val open = android.app.PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+        nm.notify(DONE_ID, android.app.Notification.Builder(this, "sasa_pronto").setSmallIcon(R.drawable.ic_aviso).setContentTitle(title).setContentText(text).setAutoCancel(true).setContentIntent(open).build())
     }
 
     // ================================================================ interface (WebView com os assets)
@@ -370,6 +399,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
+        if (code == REQ_NOTIF) controller.pushState()
         if (code == REQ_MIC) { val d = micDone; micDone = null; d?.invoke(results.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) }
     }
 

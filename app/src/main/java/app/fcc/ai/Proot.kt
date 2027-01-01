@@ -53,7 +53,9 @@ object Proot {
             "-b", "$tmp:/tmp", "-b", "$tmp:/dev/shm")
         binds.forEach { a += listOf("-b", it) }
         a += listOf("-w", cwd, "/usr/bin/env", "-i", "HOME=/root", "USER=root", "LANG=C.UTF-8",
-            "TERM=xterm-256color", "COLORTERM=truecolor", "PATH=$PATH")
+            "TERM=xterm-256color", "COLORTERM=truecolor", "PATH=$PATH",
+            // nada de medição de uso nem relatório de erro: só o que o pedido da pessoa precisa
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "DISABLE_TELEMETRY=1", "DISABLE_ERROR_REPORTING=1")
         a += guestEnv
         a += inner
         return a

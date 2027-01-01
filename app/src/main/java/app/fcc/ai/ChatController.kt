@@ -31,6 +31,10 @@ class ChatController(private val ctx: Context, private val host: Host) {
         fun openObra(conv: String, path: String, title: String)
         fun testObra(conv: String, path: String)
         fun installApk(file: File)
+        fun perms(): Map<String, Boolean>
+        fun askPerm(k: String)
+        fun exitApp()
+        fun notifyDone(title: String, text: String)
     }
 
     private class Turn(val runner: ClaudeRunner?, val msg: Message, val builder: MessageBuilder) { @Volatile var stopRequested = false }
@@ -70,12 +74,15 @@ class ChatController(private val ctx: Context, private val host: Host) {
         pushState()
     }
 
+    @Volatile private var visible = true
+
     fun onForeground() {
+        visible = true
         val c = store.active()
         if (started && c.treeUri != null && System.currentTimeMillis() - (lastSyncAt[c.id] ?: 0L) > 10_000) syncQuiet(c)
     }
 
-    fun onBackground() { if (started) syncQuiet(store.active()) }
+    fun onBackground() { visible = false; if (started) syncQuiet(store.active()) }
 
     /** Relê qual modelo está em uso (servidor pronto, painel de provedores fechado). */
     fun refreshModel() {
@@ -133,6 +140,9 @@ class ChatController(private val ctx: Context, private val host: Host) {
             "appOpen" -> openObra(m["conv"] as? String ?: "", m["path"] as? String ?: "")
             "appTest" -> host.testObra(m["conv"] as? String ?: "", m["path"] as? String ?: "")
             "appShare" -> shareObra(m["conv"] as? String ?: "", m["path"] as? String ?: "")
+            "terms" -> { prefs.edit().putInt("terms", (m["v"] as? Number)?.toInt() ?: 0).putLong("terms_at", System.currentTimeMillis()).apply(); pushState() }
+            "introDone" -> { prefs.edit().putBoolean("intro", true).apply(); pushState() }
+            "perm" -> host.askPerm(m["k"] as? String ?: "")
             "games" -> filePool.execute { pushGames() }
             "apkInfo" -> filePool.execute { apkInfo(m) }
             "apkMake" -> modelPool.execute { apkMake(m) }
@@ -178,6 +188,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
             "pickModel" -> { val k = if (m["kind"] == "chat") "chat" else "code"; prefs.edit().putString("model_$k", (m["id"] as? String).orEmpty()).apply(); pushState() }
             "addKey" -> addKey(m["key"] as? String ?: "", (m["value"] as? String).orEmpty().trim(), m["name"] as? String ?: "")
             "tts" -> host.speak(m["id"] as? String ?: "", (m["text"] as? String ?: "").take(3000), (m["rate"] as? Number)?.toFloat() ?: 1f, (m["pitch"] as? Number)?.toFloat() ?: 1f)
+            "exit" -> host.exitApp()
             "restartServer" -> FccServer.restart(ctx)
             "serverLog" -> showServerLog()
             "attach" -> host.pickAttachment()
@@ -407,6 +418,10 @@ class ChatController(private val ctx: Context, private val host: Host) {
             turns.remove(c.id); updateWake()
             try { chats.save(c.id, msgsOf(c.id)) } catch (_: Exception) {}
             pushMsg(c.id, am); pushState()
+            if (!visible && !turn.stopRequested) {
+                val bad = am.blocks.lastOrNull()?.kind == "error"; val made = am.blocks.lastOrNull { it.kind == "app" }
+                host.notifyDone(if (bad) "A IA parou no meio" else if (made != null) (if (made.label == "jogo") "Seu jogo está pronto" else "Seu site está pronto") else "A IA respondeu", c.name.take(60))
+            }
             if (c.treeUri != null && c.kind != "chat") syncQuiet(c)   // devolve para a pasta do Android o que a IA mudou
         }
     }
@@ -879,7 +894,8 @@ class ChatController(private val ctx: Context, private val host: Host) {
                 "folderKind" to if (x.treeUri != null) "saf" else if (x.internal) "internal" else "none")
         }.sortedByDescending { (it["ts"] as? Long) ?: 0L }
         return linkedMapOf(
-            "version" to versionName(), "busy" to busy,
+            "version" to versionName(), "busy" to busy, "perms" to host.perms(),
+            "intro" to mapOf("terms" to prefs.getInt("terms", 0), "done" to prefs.getBoolean("intro", false)),
             "user" to mapOf("name" to (prefs.getString("user", "") ?: "")),
             "mascot" to prefs.getBoolean("mascot", true),
             "conv" to mapOf("id" to c.id, "name" to c.name, "kind" to c.kind, "folder" to folder,
