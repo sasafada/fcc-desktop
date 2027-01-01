@@ -42,6 +42,7 @@
 
   /* ---------- Sheet (Bottom Sheet) ---------- */
   function openSheet(o) {
+    endSheet(); sheetEnd = o.onClose || null;
     $('#sheet-title').textContent = o.title || '';
     const body = $('#sheet-body'); body.innerHTML = '';
     if (o.html != null) body.innerHTML = o.html; else if (o.node) body.appendChild(o.node);
@@ -54,7 +55,8 @@
     $('#sheet-backdrop').classList.add('on');
     if (o.focus) setTimeout(() => { const i = $(o.focus); if (i) { i.focus(); i.select && i.select(); } }, 120);
   }
-  function closeSheet() { $('#sheet-backdrop').classList.remove('on'); $$('#sheet-body video').forEach(v => v.pause()); }
+  let sheetEnd = null; const endSheet = () => { const f = sheetEnd; sheetEnd = null; if (f) f(); };
+  function closeSheet() { endSheet(); $('#sheet-backdrop').classList.remove('on'); $$('#sheet-body video').forEach(v => v.pause()); }
   $('.sheet-close').addEventListener('click', closeSheet);
   $('#sheet-backdrop').addEventListener('click', e => { if (e.target.id === 'sheet-backdrop') closeSheet(); });
 
@@ -310,7 +312,23 @@
     fixes++; toast('Corrigindo o vídeo…');
     send('O vídeo deu este erro: "' + err + '". Corrija e mande o bloco de vídeo completo de novo.', true);
   }
-  window.Video.init({ N, el, ic, esc, toast, size: sizeFmt, send: t => send(t), autofix, changed: () => scrollBottom(false) });
+  window.Video.init({ N, el, ic, esc, toast, size: sizeFmt, send: t => send(t), autofix, changed: () => scrollBottom(false), voice: () => voz, voiceSheet: f => voiceSheet(f), openSheet: o => openSheet(o) });
+
+  /* ---------- Voz dos vídeos ---------- */
+  let voz = { mode: 'phone', narrator: 'Puck', hasKey: false, connected: false }, vozCb = null, vozTest = null; setTimeout(() => N.post({ a: 'voiceGet' }), 400);
+  const NARR = [['Puck', 'Animado'], ['Charon', 'Documentário'], ['Fenrir', 'Empolgado'], ['Algieba', 'Suave'], ['Algenib', 'Rouco'], ['Kore', 'Firme'], ['Aoede', 'Leve'], ['Sulafat', 'Calorosa'], ['Laomedeia', 'Alegre'], ['Gacrux', 'Madura']];
+  function voiceSheet(after) {
+    const ai = voz.mode === 'ai', box = el('div', 'voz', '<div class="seg"><button type="button" data-m="phone">Do celular</button><button type="button" data-m="ai">De IA</button></div><div class="v-phone"><p class="fine">Funciona sem internet e sem chave. A qualidade depende das vozes instaladas no seu Android.</p></div><div class="v-ai"><label class="fl">Narrador</label><div class="nv"></div><p class="fine">Os personagens ganham vozes próprias automaticamente.</p><div class="kb"></div></div>'), mode = m => { $$('[data-m]', box).forEach(b => b.classList.toggle('on', b.dataset.m === m)); $('.v-phone', box).hidden = m === 'ai'; $('.v-ai', box).hidden = m !== 'ai'; box.dataset.mode = m; };
+    let narr = voz.narrator; const nv = $('.nv', box); NARR.forEach(([v, d], i) => { const b = el('button', v === narr ? 'on' : '', '<b>' + d + '</b><small>' + (i < 5 ? 'Masculina' : 'Feminina') + '</small>'); b.type = 'button'; b.addEventListener('click', () => { narr = v; $$('button', nv).forEach(x => x.classList.toggle('on', x === b)); }); nv.appendChild(b); });
+    const kb = $('.kb', box), full = !voz.hasKey; if (full) kb.innerHTML = (voz.connected ? '<label class="vc"><input type="checkbox" class="cbx" checked><span>Usar a chave do Gemini que já está conectada no app</span></label>' : '') + '<div class="kf"' + (voz.connected ? ' hidden' : '') + '><label class="fl" for="vz-k">Chave do Google AI Studio</label><input id="vz-k" class="field" type="password" placeholder="Cole a chave aqui" autocomplete="off"><button class="btn" type="button" data-pega style="margin-top:8px">Pegar chave grátis no Google</button></div>'; else kb.innerHTML = '<button class="btn" type="button" data-troca>Trocar a chave</button>';
+    const cb = $('.cbx', kb); if (cb) cb.addEventListener('change', () => { $('.kf', kb).hidden = cb.checked; }); const pg = $('[data-pega]', kb); if (pg) pg.addEventListener('click', () => N.post({ a: 'open', url: 'https://aistudio.google.com/apikey' })); const tr = $('[data-troca]', kb); if (tr) tr.addEventListener('click', () => { N.post({ a: 'voiceSet', key: '', useConnected: false }); voz.hasKey = false; voiceSheet(after); });
+    if (full) $('.v-ai', box).prepend(kb);
+    kb.appendChild(el('p', 'fine', 'O texto das falas vai para o Google. O plano grátis tem limite por dia; quando acaba, o app usa a voz do celular.'));
+    $$('[data-m]', box).forEach(b => b.addEventListener('click', () => mode(b.dataset.m))); mode(ai ? 'ai' : 'phone');
+    const save = then => { const m = box.dataset.mode, o = { a: 'voiceSet', mode: m, narrator: narr }; if (m === 'ai' && full) { if (cb && cb.checked) o.useConnected = true; else { o.key = $('#vz-k', kb).value.trim(); if (!o.key) { toast('Cole a chave primeiro.'); $('#vz-k', kb).focus(); return; } } } vozCb = d => { if (d.error) toast(d.error); else then(); }; N.post(o); };
+    openSheet({ title: 'Voz dos vídeos', node: box, actions: [{ label: 'Salvar', kind: 'primary', keep: true, onClick: () => save(() => { closeSheet(); toast('Voz salva'); if (after) setTimeout(after, 250); }) }, { label: 'Ouvir exemplo', icon: 'play', keep: true, onClick: () => save(() => { toast('Preparando…'); vozTest = 'teste'; const t = 'Todo dia, ele recebia uma carta. E quem escrevia... era ele mesmo!'; if (voz.mode === 'ai') N.post({ a: 'aiTts', id: 'teste', text: t, voice: voz.narrator, style: 'energetic viral storyteller, fast-paced, curious and suspenseful' }); else N.post({ a: 'tts', id: 'teste', text: t, rate: 1, pitch: 1 }); }) }] });
+  }
+  function playTest(b64) { vozTest = null; if (!b64) { toast('Este celular não tem voz em português instalada.'); return; } const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); const a = new Audio(URL.createObjectURL(new Blob([u], { type: 'audio/wav' }))); a.onended = () => URL.revokeObjectURL(a.src); a.play().catch(() => toast('Não consegui tocar.')); }
 
   /* ---------- Markdown / Código ---------- */
   const PURIFY = { FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select', 'iframe', 'object', 'embed', 'link', 'meta'], FORBID_ATTR: ['style', 'srcset'], ALLOW_DATA_ATTR: false };
@@ -669,6 +687,8 @@
     ['Como adicionar habilidades e plugins?', 'Abra Habilidades e plugins e toque em Adicionar. Vale link do GitHub, arquivo .skill ou .zip, comando /plugin install ou o texto pronto. Também dá para mandar qualquer um deles no chat, ou pedir “crie uma habilidade para…” e tocar no botão que aparece.'],
     ['Como colocar meu site na internet?', 'Toque em Compartilhar no cartão do site para receber o arquivo. Sites de uma página viram um único .html, que serviços de hospedagem aceitam. Para vários arquivos, vem um .zip.'],
     ['Como fazer um vídeo bom?', 'Conte a história com detalhes: quem são os personagens, onde acontece, qual é o problema e como termina. Depois peça ajustes, como “deixe o final mais engraçado”.'],
+    ['Como deixar a voz melhor?', 'Em Configurações, abra Voz dos vídeos e escolha De IA. Precisa de uma chave do Google AI Studio, que tem plano grátis. Ou toque em Editar falas no vídeo e grave com a sua própria voz.'],
+    ['Como mudar uma fala do vídeo?', 'Toque em Editar falas, mude o texto e toque em Gravar vídeo de novo. Não gasta mensagens da IA.'],
     ['O vídeo saiu sem voz', 'Instale a voz em português: no Android, procure por “conversão de texto em voz” nas configurações e baixe Português (Brasil). Depois peça o vídeo de novo.'],
     ['Onde ficam meus vídeos e arquivos?', 'Em Projetos e arquivos. Nos vídeos, toque em “Salvar na galeria” para guardar em Filmes/Sasa AI. Desinstalar o app apaga o que estiver só na pasta interna.']];
   function renderDonate() {
@@ -773,6 +793,7 @@
       case 'update': updateSheet(); break;
       case 'addPack': go('skills'); addSheet(); break;
       case 'donate': go('donate'); break;
+      case 'voice': voiceSheet(); break;
       case 'providers': connectSheet(); break;
       case 'modelChat': modelSheet('chat'); break; case 'modelCode': modelSheet('code'); break;
       case 'panel': N.post({ a: 'admin' }); break;
@@ -887,8 +908,11 @@ skillDone(d) { if (d.error) toast(d.error); else { closeSheet(); toast('Habilida
       if (!auto || !errs || !errs.length || S.gen.running) return; if (fixes >= 2) return; fixes++; toast('Achei um problema no teste. Corrigindo…'); fixApp(path, errs, true);
     },
     shareApp(conv, path) { toast('Preparando o arquivo…'); N.post({ a: 'appShare', conv, path }); },
-    tts(id, b64) { window.Video.tts(id, b64); },
-    stat(conv, path, size) { window.Video.stat(conv, path, size); },
+    tts(id, b64) { if (id === 'teste') playTest(b64); else window.Video.tts(id, b64); },
+    aiTts(id, d) { if (id !== 'teste') { window.Video.aiTts(id, d); return; } if (d.error) { vozTest = null; toast(d.error); } else playTest(d.data); },
+    voice(d) { voz = d; const v = $('#voz-s'); if (v) v.textContent = d.mode === 'ai' && d.hasKey ? 'De IA, narrador ' + ((NARR.find(x => x[0] === d.narrator) || [])[1] || '').toLowerCase() : 'Do celular'; const f = vozCb; vozCb = null; if (f) f(d); },
+    rec(d) { window.Video.rec(d); },
+    stat(conv, path, size, x) { window.Video.stat(conv, path, size, x); },
     videoSaved(conv, path, err) { window.Video.saved(conv, path, err); if (view === 'projects') lsDir(fs.path); },
     report(text) { const pre = el('pre'); pre.textContent = text; openSheet({ title: 'Relatório da sincronização', node: pre, actions: [{ label: 'Fechar' }] }); },
     log(title, text) { const pre = el('pre'); pre.textContent = text; openSheet({ title, node: pre, actions: [{ label: 'Fechar' }] }); },

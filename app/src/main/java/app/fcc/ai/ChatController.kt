@@ -21,6 +21,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
         fun pickAttachment()
         fun pickPack()
         fun keepScreen(on: Boolean)
+        fun askMic(done: (Boolean) -> Unit)
         fun openAdmin(view: String = "")
         fun openUrl(url: String)
         fun copy(text: String)
@@ -44,6 +45,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
     private val syncPool = Executors.newSingleThreadExecutor()
     private val modelPool = Executors.newSingleThreadExecutor()
     private val filePool = Executors.newSingleThreadExecutor()
+    private val voicePool = Executors.newFixedThreadPool(2)
     private val lastSyncAt = HashMap<String, Long>()
     private val notices = ArrayList<Map<String, Any?>>()
     private var busy: Map<String, Any?>? = null
@@ -137,6 +139,13 @@ class ChatController(private val ctx: Context, private val host: Host) {
             }
             "awake" -> { recording = m["on"] == true; host.keepScreen(recording); updateWake() }
             "update" -> checkUpdate(m["repo"] as? String ?: "")
+            "voiceGet" -> filePool.execute { pushVoice(null) }
+            "voiceSet" -> filePool.execute { pushVoice(Voz.set(ctx, m)) }
+            "aiTts" -> voicePool.execute { aiVoice(m) }
+            "videoEdit" -> filePool.execute { saveLines(m) }
+            "recStart" -> recStart(m)
+            "recStop" -> Voz.stop()
+            "recDel" -> filePool.execute { voiceFile(m)?.delete(); videoStat(m["conv"] as? String ?: "", m["path"] as? String ?: "") }
             "packFile" -> host.pickPack()
             "packLink" -> pack { Packs.fromLink(ctx, m["text"] as? String ?: "") }
             "packText" -> pack { Packs.fromText(ctx, m["text"] as? String ?: ""); "" }
@@ -485,7 +494,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
     private fun updateWake() = ui.post {
         try { if (recording || turns.isNotEmpty()) wake.acquire(45 * 60_000L) else if (wake.isHeld) wake.release() } catch (e: Exception) { android.util.Log.w("fcc", "wake: ${e.message}") }
     }
-    fun release() { recording = false; try { if (wake.isHeld) wake.release() } catch (_: Exception) {} }
+    fun release() { recording = false; Voz.stop(); try { if (wake.isHeld) wake.release() } catch (_: Exception) {} }
 
     // ------------------------------------------------------------------ versão nova
     private fun checkUpdate(repo: String) {
@@ -557,7 +566,49 @@ class ChatController(private val ctx: Context, private val host: Host) {
 
     private fun videoStat(conv: String, path: String) {
         val size = workspaceFile(conv, path)?.length() ?: -1L
-        host.js("FCC.stat(${MiniJson.stringify(conv)}, ${MiniJson.stringify(path)}, $size)")
+        val lines = try { videoFile(conv, path, ".falas.json")?.takeIf { it.isFile }?.let { MiniJson.parse(it.readText()) } } catch (_: Exception) { null }
+        val rec = videoFile(conv, path, "-voz")?.listFiles().orEmpty().filter { it.extension == "wav" }.associate { it.nameWithoutExtension to it.lastModified() }
+        host.js("FCC.stat(${MiniJson.stringify(conv)}, ${MiniJson.stringify(path)}, $size, ${MiniJson.stringify(mapOf("lines" to lines, "rec" to rec))})")
+    }
+
+    // ------------------------------------------------------------------ vozes e falas dos vídeos
+    /** Arquivo que acompanha o vídeo: mesmo nome, com outro final. */
+    private fun videoFile(conv: String, path: String, tail: String): File? =
+        if (path.startsWith("videos/") && path.endsWith(".mp4")) try { resolveIn(conv, path.removeSuffix(".mp4") + tail) } catch (_: Exception) { null } else null
+
+    private fun voiceFile(m: Map<String, Any?>): File? {
+        val key = (m["key"] as? String)?.takeIf { it.matches(Regex("\\d{1,3}_\\d{1,3}")) } ?: return null
+        return videoFile(m["conv"] as? String ?: "", m["path"] as? String ?: "", "-voz/$key.wav")
+    }
+
+    private fun pushVoice(error: String?) = host.js("FCC.voice(${MiniJson.stringify(Voz.state(ctx) + mapOf("error" to error))})")
+
+    private fun aiVoice(m: Map<String, Any?>) {
+        val id = MiniJson.stringify(m["id"] as? String ?: "")
+        val r: Map<String, Any?> = try {
+            val wav = Voz.speak(ctx, (m["text"] as? String ?: "").take(8000), m["voice"] as? String ?: "Puck", (m["style"] as? String ?: "").take(300))
+            mapOf("data" to android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP))
+        } catch (e: Voz.Falha) { mapOf("error" to e.message, "wait" to e.wait) }
+        catch (e: java.net.SocketTimeoutException) { mapOf("error" to "O Google demorou demais para responder.") }
+        catch (e: Exception) { mapOf("error" to "Sem internet para a voz de IA.") }
+        host.js("FCC.aiTts($id, ${MiniJson.stringify(r)})")
+    }
+
+    private fun saveLines(m: Map<String, Any?>) {
+        val conv = m["conv"] as? String ?: return; val path = m["path"] as? String ?: return
+        val l = (m["lines"] as? Map<*, *>).orEmpty().filterKeys { (it as? String)?.matches(Regex("\\d{1,3}_\\d{1,3}")) == true }.entries.associate { it.key as String to it.value.toString().take(600) }
+        try { videoFile(conv, path, ".falas.json")?.let { f -> if (l.isEmpty()) f.delete() else { f.parentFile?.mkdirs(); f.writeText(MiniJson.stringify(l)) } } } catch (e: Exception) { toast("Não consegui guardar as falas: ${e.message}") }
+    }
+
+    private fun recStart(m: Map<String, Any?>) = host.askMic { ok ->
+        val tell: (String, String?) -> Unit = { st, err -> host.js("FCC.rec(${MiniJson.stringify(mapOf("key" to m["key"], "state" to st, "error" to err))})") }
+        if (!ok) { tell("off", "Permita o microfone para gravar sua voz."); return@askMic }
+        val f = voiceFile(m)
+        val started = f != null && Voz.start { wav ->
+            try { if (wav == null) tell("off", "Não ouvi nada. Tente de novo.") else { f.parentFile?.mkdirs(); f.writeBytes(wav); videoStat(m["conv"] as String, m["path"] as String); tell("off", null) } }
+            catch (e: Exception) { tell("off", "Não consegui guardar a gravação: ${e.message}") }
+        }
+        tell(if (started) "on" else "off", if (started) null else "O microfone está ocupado por outro app.")
     }
 
     /** O MP4 é gravado pela interface e chega em pedaços; só vira arquivo da conversa quando está completo. */

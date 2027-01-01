@@ -34,6 +34,7 @@
     if (!scenes.length && !custom) throw new Error('A cena precisa de scenes: [ ... ] ou de draw(c, t, v).');
     let w = num(spec.width, 1080), h = num(spec.height, 1920);
     if (!spec.width && !spec.height && spec.format) { const f = String(spec.format); if (/horiz|16:9|wide/i.test(f)) { w = 1920; h = 1080; } else if (/quad|1:1|square/i.test(f)) h = 1080; }
+    scenes.forEach((s, i) => { s._i = i; });
     const k = Math.min(1, 1920 / Math.max(w, h), 1088 / Math.min(w, h));
     return { w, h, k, fps: clamp(Math.round(num(spec.fps, 30)), 10, 30), dur: clamp(num(spec.duration, 8), 1, MAX), bg: spec.background || '#000', images: spec.images || {}, scenes, fx: Array.isArray(spec.fx) ? spec.fx : spec.fx ? [spec.fx] : scenes.some(s => s.toon) ? ['vignette'] : scenes.length ? ['vignette', 'bloom'] : [] };
   }
@@ -50,8 +51,8 @@
   }
 
   /* falas da cena: narrador primeiro, depois os personagens */
-  const clean = x => String(x).replace(/\*+/g, ''), speechOf = s => s._sp || (s._sp = speech0(s).map(q => ({ ...q, raw: String(q.text).split(/\s+/).filter(Boolean), text: clean(q.text) })).filter(q => q.text.trim()));
-  const speech0 = s => [s.say ? { who: '', text: s.say, pitch: 1, rate: 1 } : null, ...(s.toon ? s.toon.lines.map(l => { const a = s.toon.actors.find(x => x.id === self.Toon.key(l.who)); return { who: a ? l.who : '', text: l.text, emotion: l.emotion, action: l.action, pitch: a ? a.A.pitch : 1, rate: a ? a.A.rate : 1 }; }) : [])].filter(Boolean);
+  const clean = x => String(x).replace(/\*+/g, ''), speechOf = s => s._sp || (s._sp = speech0(s).map((q, n) => { const k = s._i + '_' + n, E = self.__edits && self.__edits[k]; return { ...q, key: k, orig: String(q.text), text: E == null ? q.text : E }; }).map(q => ({ ...q, raw: String(q.text).split(/\s+/).filter(Boolean), text: clean(q.text) })).filter(q => q.text.trim()));
+  const speech0 = s => [s.say ? { who: '', text: s.say, pitch: 1, rate: 1, emotion: '' } : null, ...(s.toon ? s.toon.lines.map(l => { const a = s.toon.actors.find(x => x.id === self.Toon.key(l.who)); return { who: a ? l.who : '', text: l.text, emotion: l.emotion, action: l.action, pitch: a ? a.A.pitch : 1, rate: a ? a.A.rate : 1, fem: !!(a && a.A.fem), age: a ? (a.A.animal ? 'pet' : a.A.baby ? 'baby' : a.A.age || 'adult') : '' }; }) : [])].filter(Boolean);
 
   function helpers(c, o, imgs) {
     const v = { w: o.w, h: o.h, dur: o.dur, t: 0, p: 0, img: imgs, clamp, lerp, ease: EASE };
@@ -213,11 +214,13 @@
       finish(c, t) { const a = at(t); K.finish(c, e, o.fx.concat(a.s.fx), a.s, t, W, H, tmp, gr); }
     };
   }
+  /* só a lista de falas, para a tela de edição (inclui as que foram apagadas) */
+  self.__lines = () => { try { const o = normalize(); post({ k: 'lines', say: o.scenes.flatMap(s => speech0(s).map((q, n) => ({ key: s._i + '_' + n, who: q.who, orig: String(q.text) }))) }); } catch (e) { post({ k: 'err', msg: String(e && e.message || e) }); } };
   self.__start = async () => {
     try {
       if (!self.VideoEncoder || !self.OffscreenCanvas) throw new Error('SEM_CODEC');
       const o = normalize();
-      const m = spec.music, inp = await new Promise(r => { go = r; post({ k: 'need', named: o.images, media: K.sources(spec, o.scenes), music: m && m.src ? String(m.src) : '', say: o.scenes.flatMap(speechOf).map(q => ({ text: q.text, pitch: q.pitch, rate: q.rate * (+spec.voiceRate || 1) })) }); });
+      const m = spec.music, inp = await new Promise(r => { go = r; post({ k: 'need', named: o.images, media: K.sources(spec, o.scenes), music: m && m.src ? String(m.src) : '', say: o.scenes.flatMap(speechOf).map(q => ({ key: q.key, who: q.who, fem: q.fem, age: q.age, emotion: q.emotion || '', orig: q.orig, text: q.text, pitch: q.pitch, rate: q.rate * (+spec.voiceRate || 1) })) }); });
       schedule(o, inp.voice || []);
       if (inp.font && self.FontFace) try { const f = new FontFace('Figtree', inp.font, { weight: '300 900' }); await f.load(); self.fonts.add(f); } catch (e) { /* usa a fonte do sistema */ }
       let pcm = null, ac = null;

@@ -36,6 +36,8 @@
     if (j.st === 'saved') { say('MP4 pronto'); sub.append(button('Assistir', 'play', 'primary', () => load(j))); }
     if (j.st === 'done') say(j.info || 'MP4 pronto');
     if (j.st === 'saved' || (j.st === 'done' && j.kept)) sub.append(button('Salvar na galeria', 'down2', j.st === 'done' ? 'primary' : '', () => H.N.post({ a: 'videoExport', conv: j.conv, path: j.path, share: false })), button('Compartilhar', 'share', '', () => H.N.post({ a: 'videoExport', conv: j.conv, path: j.path, share: true })));
+    if (j.st === 'saved' || (j.st === 'done' && j.kept) || j.st === 'none') sub.append(button('Editar falas', 'edit', '', () => edit(j)));
+    if (j.st === 'done' && j.kept && j.tip) { const t = H.el('button', 'v-tip', H.ic('mic') + '<span>Quer uma voz mais natural? Use a voz de IA</span>'); t.type = 'button'; t.addEventListener('click', () => H.voiceSheet(() => { if (H.voice().mode === 'ai' && H.voice().hasKey) start(j); })); e.appendChild(t); }
     if (j.st === 'err') {
       say('Não deu para gerar o vídeo'); e.appendChild(H.el('p', 'v-err', H.esc(j.err)));
       if (j.scene) sub.append(button('Pedir correção à IA', '', 'primary', () => H.send('O vídeo deu este erro: "' + j.err + '". Corrija e mande o bloco de vídeo completo de novo.')));
@@ -61,27 +63,87 @@
   async function picture(conv, p) { const bl = await wsBlob(conv, p); let im; try { im = await createImageBitmap(bl); } catch (e) { throw new Error('Não consegui abrir a imagem: ' + p); } const m = Math.max(im.width, im.height); return m > 2400 ? createImageBitmap(bl, { resizeWidth: Math.round(im.width * 2400 / m), resizeHeight: Math.round(im.height * 2400 / m), resizeQuality: 'high' }) : im; }
   function clipOf(bl, p) { return new Promise((ok, no) => { const v = document.createElement('video'), u = URL.createObjectURL(bl); v.muted = true; v.playsInline = true; v.preload = 'auto'; const t = setTimeout(() => no(new Error('O vídeo demorou para abrir: ' + p)), 20000); v.onloadeddata = () => { clearTimeout(t); ok({ v, u, dur: v.duration || 0 }); }; v.onerror = () => { clearTimeout(t); no(new Error('Este celular não consegue abrir o vídeo: ' + p)); }; v.src = u; }); }
   function frameAt(c, t) { return new Promise(ok => { const v = c.v; let done = false; const grab = async () => { if (done) return; done = true; clearTimeout(z); v.onseeked = null; try { const m = Math.max(v.videoWidth, v.videoHeight), k = Math.min(1, 1920 / m); ok(await createImageBitmap(v, { resizeWidth: Math.round(v.videoWidth * k), resizeHeight: Math.round(v.videoHeight * k) })); } catch (e) { ok(null); } }; const z = setTimeout(grab, 3000); if (Math.abs(v.currentTime - t) < .004) { grab(); return; } v.onseeked = grab; v.currentTime = t; }); }
-  const said = new Map(), waitTts = new Map(); let ttsId = 0;
-  function speak({ text, rate, pitch }) { const k = rate + '|' + pitch + '|' + text; if (!said.has(k)) said.set(k, new Promise(r => { const id = 't' + (++ttsId); const z = setTimeout(() => { waitTts.delete(id); r(null); }, 40000); waitTts.set(id, async b64 => { clearTimeout(z); waitTts.delete(id); if (!b64) { said.delete(k); r(null); return; } const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); r(await oneAudio(u.buffer)); }); H.N.raw({ a: 'tts', id, text, rate, pitch }); })); return said.get(k); }
+  const said = new Map(), waitTts = new Map(), waitAi = new Map(); let ttsId = 0;
+  const bytes = b64 => { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer; };
+  /* tira o silêncio das pontas e deixa todas as vozes no mesmo volume */
+  function tidy(x) {
+    if (!x || !x.length) return null; const B = 480; let pk = 0; const E = []; for (let i = 0; i < x.length; i += B) { let s = 0, n = Math.min(B, x.length - i); for (let j = 0; j < n; j++) { const v = x[i + j]; s += v * v; if (Math.abs(v) > pk) pk = Math.abs(v); } E.push(Math.sqrt(s / n)); }
+    if (pk < .004) return null; const top = Math.max(...E), th = top * .035; let a = 0, b = E.length - 1; while (a < b && E[a] < th) a++; while (b > a && E[b] < th) b--; const y = x.slice(Math.max(0, (a - 3) * B), Math.min(x.length, (b + 7) * B)), on = E.filter(v => v > top * .12), rms = Math.sqrt(on.reduce((q, v) => q + v * v, 0) / on.length), g = Math.min(.93 / pk, .14 / rms); for (let i = 0; i < y.length; i++) y[i] *= g; const f = Math.min(240, y.length >> 1); for (let i = 0; i < f; i++) { y[i] *= i / f; y[y.length - 1 - i] *= i / f; } return y;
+  }
+  function speak({ text, rate, pitch }) { const k = rate + '|' + pitch + '|' + text; if (!said.has(k)) said.set(k, new Promise(r => { const id = 't' + (++ttsId); const z = setTimeout(() => { waitTts.delete(id); said.delete(k); r(null); }, 40000); waitTts.set(id, async b64 => { clearTimeout(z); waitTts.delete(id); if (!b64) { said.delete(k); r(null); return; } r(tidy(await oneAudio(bytes(b64)))); }); H.N.raw({ a: 'tts', id, text, rate, pitch }); })); return said.get(k); }
+
+  /* ---------- voz por IA: um pedido por personagem, depois separa as falas pelas pausas ---------- */
+  const VOX = { m: ['Achird', 'Orus', 'Zubenelgenubi', 'Iapetus', 'Fenrir', 'Schedar'], f: ['Aoede', 'Despina', 'Laomedeia', 'Kore', 'Callirrhoe', 'Autonoe'], mo: ['Algenib', 'Charon'], fo: ['Gacrux', 'Vindemiatrix'], k: ['Leda', 'Zephyr'] };
+  const FEEL = { angry: 'angry and indignant', cry: 'tearful and dramatic', sad: 'sad and wistful', joy: 'thrilled and laughing', happy: 'cheerful', love: 'tender and in love', surprised: 'astonished', scared: 'frightened', worried: 'worried', confused: 'confused', sleepy: 'sleepy', smug: 'smug and sly', shy: 'shy' };
+  function castVoices(say, narr) {
+    const G = new Map(), used = new Set([narr]); say.forEach((q, i) => { const id = q.who || ''; if (!G.has(id)) { let v = narr, up = 1; if (id) { const old = q.age === 'old', kid = /kid|baby|pet/.test(q.age), L = kid ? VOX.k : old ? (q.fem ? VOX.fo : VOX.mo) : q.fem ? VOX.f : VOX.m; v = L.find(x => !used.has(x)) || L[G.size % L.length]; up = q.age === 'baby' || q.age === 'pet' ? 1.16 : kid ? 1.07 : 1; } used.add(v); G.set(id, { id, voice: v, up, at: [], emo: {} }); } const g = G.get(id); g.at.push(i); if (q.emotion) g.emo[q.emotion] = (g.emo[q.emotion] || 0) + 1; });
+    return [...G.values()].map(g => { const e = Object.entries(g.emo).sort((a, b) => b[1] - a[1]).map(x => FEEL[x[0]]).filter(Boolean)[0]; return { ...g, style: g.id ? 'expressive cartoon character, ' + (e || 'lively') : 'energetic viral storyteller, fast-paced, curious and suspenseful' }; });
+  }
+  /* corta o áudio em n falas: procura a combinação de pausas que melhor bate com o tamanho de cada texto */
+  function cut(x, texts) {
+    const n = texts.length; if (n === 1) return [x]; const B = 480, E = []; for (let i = 0; i < x.length; i += B) { let s = 0; const m = Math.min(B, x.length - i); for (let j = 0; j < m; j++) s += x[i + j] * x[i + j]; E.push(Math.sqrt(s / m)); } const th = Math.max(...E) * .045; let a = 0, b = E.length - 1; while (a < b && E[a] < th) a++; while (b > a && E[b] < th) b--;
+    const P = []; for (let i = a; i <= b; i++) if (E[i] < th) { let j = i; while (j <= b && E[j] < th) j++; if (j - i >= 18) P.push([i, j]); i = j; } if (P.length < n - 1) return null;
+    const L = texts.map(t => t.length + 4), voiced = (b - a + 1) - P.reduce((s, p) => s + Math.min(60, p[1] - p[0]) * .8, 0), un = voiced / L.reduce((s, v) => s + v, 0), pmax = Math.max(...P.map(p => p[1] - p[0])), M = P.length, INF = 1e9;
+    /* D[k][j]: melhor custo com a fala k terminando na pausa j (M = fim) */
+    const s0 = j => (j < 0 ? a : P[j][1]), e0 = j => (j === M ? b + 1 : P[j][0]), cost = (k, i, j) => { const d = Math.log((e0(j) - s0(i)) / (L[k] * un)), pen = j === M ? 0 : 1.3 * (1 - (P[j][1] - P[j][0]) / pmax); return d * d + pen; }; const D = Array.from({ length: n }, () => new Array(M + 1).fill(INF)), W = Array.from({ length: n }, () => new Array(M + 1).fill(-1)); for (let j = 0; j <= M; j++) D[0][j] = cost(0, -1, j);
+    for (let k = 1; k < n; k++) for (let j = k; j <= M; j++) for (let i = k - 1; i < j; i++) { const c = D[k - 1][i] + cost(k, i, j); if (c < D[k][j]) { D[k][j] = c; W[k][j] = i; } } if (D[n - 1][M] / n > 1.1) return null;
+    const out = new Array(n); let j = M; for (let k = n - 1; k >= 0; k--) { const i = k ? W[k][j] : -1; out[k] = x.slice(s0(i) * B, e0(j) * B); j = i; } return out;
+  }
+  const ask = (text, voice, style) => new Promise((ok, no) => { const id = 'a' + (++ttsId), z = setTimeout(() => { waitAi.delete(id); no(new Error('A voz de IA demorou demais.')); }, 200000); waitAi.set(id, d => { clearTimeout(z); waitAi.delete(id); if (d.error) { const e = new Error(d.error); e.wait = d.wait || 0; no(e); } else ok(d.data); }); H.N.post({ a: 'aiTts', id, text, voice, style }); });
+  async function askWait(t, v, s, tick) { for (let n = 0; ; n++) try { return await oneAudio(bytes(await ask(t, v, s))); } catch (e) { if (!e.wait || n > 2) throw e; for (let k = e.wait; k > 0; k--) { tick('O Google pediu uma pausa: ' + k + ' s'); await new Promise(r => setTimeout(r, 1000)); } } }
+  const faster = (x, k) => { if (k === 1) return x; const y = new Float32Array(Math.floor(x.length / k)); for (let i = 0; i < y.length; i++) { const p = i * k, a = p | 0; y[i] = x[a] + ((x[a + 1] || 0) - x[a]) * (p - a); } return y; };
+  const dot = t => t.trim() + (/[.!?…]$/.test(t.trim()) ? '' : '.');
+  async function aiVoices(say, out, tick, live) {
+    const todo = say.map((q, i) => i).filter(i => !out[i]), G = castVoices(say, H.voice().narrator).map(g => ({ ...g, at: g.at.filter(i => todo.includes(i)) })).filter(g => g.at.length); let n = 0;
+    for (const g of G) { if (!live()) return; tick('Criando as vozes… ' + (++n) + '/' + G.length); const T = g.at.map(i => dot(say[i].text)); let parts = null; const x = await askWait(T.join(' <long pause>\n'), g.voice, g.style, tick); if (!x) throw new Error('O áudio da IA veio com defeito.'); parts = cut(x, T); if (!parts) { parts = []; for (let k = 0; k < T.length; k++) { if (!live()) return; tick('Criando as vozes… ' + n + '/' + G.length + ' (' + (k + 1) + ')'); parts.push(await askWait(T[k], g.voice, g.style, tick)); } } g.at.forEach((i, k) => { const y = tidy(parts[k]); out[i] = y && faster(y, g.up); }); }
+  }
+  async function voices(j, say, tick, live) {
+    const out = new Array(say.length).fill(null); for (let i = 0; i < say.length; i++) if (j.rec && j.rec[say[i].key]) { try { out[i] = tidy(await oneAudio(await (await wsBlob(j.conv, recPath(j, say[i].key))).arrayBuffer())); } catch (e) { /* usa a outra voz */ } }
+    j.voz = out.some(Boolean) ? 'mic' : 'phone'; const V = H.voice();
+    if (V.mode === 'ai' && V.hasKey && out.some(v => !v)) { const mine = out.slice(); try { await aiVoices(say, out, tick, live); j.voz = 'ai'; } catch (e) { for (let i = 0; i < out.length; i++) out[i] = mine[i]; H.toast(e.message + ' Usei a voz do celular.'); } }
+    for (let i = 0; i < say.length; i++) if (!out[i] && live()) { tick('Gravando as vozes… ' + (i + 1) + '/' + say.length); const p = await speak(say[i]); out[i] = p; } return out.map(p => (p ? new Float32Array(p) : null));
+  }
+  const recPath = (j, k) => j.path.replace(/\.mp4$/, '-voz/' + k + '.wav');
+
+  /* ---------- editar: trocar falas e gravar com a própria voz, sem gastar IA ---------- */
+  function linesOf(j) { return new Promise(async (ok, no) => { try { await prepare(); } catch (e) { no(e); return; } const u = URL.createObjectURL(new Blob([base.src, '(function(){\n', j.code, '\n})();\n;__lines();'], { type: 'text/javascript' })), w = new Worker(u), z = setTimeout(() => end(no, new Error('Demorou demais para ler o roteiro.')), 15000), end = (f, v) => { clearTimeout(z); w.terminate(); URL.revokeObjectURL(u); f(v); }; w.onerror = e => { e.preventDefault(); end(no, new Error('O roteiro tem um erro.')); }; w.onmessage = e => { if (e.data.k === 'lines') end(ok, e.data.say); else if (e.data.k === 'err') end(no, new Error(e.data.msg)); }; }); }
+  let ed = null;
+  async function edit(j) {
+    if (j.st === 'run' || j.st === 'wait') { H.toast('Espere a gravação terminar.'); return; } let L; try { L = await linesOf(j); } catch (e) { H.toast(e.message); return; } if (!L.length) { H.toast('Este vídeo não tem falas.'); return; }
+    const box = H.el('div', 'falas'), V = H.voice(), top = H.el('button', 'row vz', H.ic('mic') + '<span class="rt"><b>' + (V.mode === 'ai' && V.hasKey ? 'Voz de IA' : 'Voz do celular') + '</b><small>Toque para trocar a voz</small></span>' + H.ic('next', 'dim')); top.type = 'button'; top.addEventListener('click', () => { keep(); H.voiceSheet(() => edit(j)); }); box.appendChild(top); ed = { j, rows: {}, on: null };
+    const keep = () => { const m = {}; L.forEach(q => { const t = ed.rows[q.key].ta.value.trim(); if (t !== plain(q.orig)) m[q.key] = t; }); j.lines = m; H.N.post({ a: 'videoEdit', conv: j.conv, path: j.path, lines: m }); };
+    L.forEach(q => { const r = H.el('div', 'fala', '<label>' + H.esc(q.who || 'Narrador') + '</label>'), ta = H.el('textarea', 'field'), b = H.el('div', 'btns'); ta.rows = 2; ta.maxLength = 600; ta.setAttribute('aria-label', 'Fala de ' + (q.who || 'Narrador')); ta.value = j.lines && j.lines[q.key] != null ? j.lines[q.key] : plain(q.orig); r.append(ta, b); box.appendChild(r); ed.rows[q.key] = { ta, b }; drawRec(q.key); });
+    H.openSheet({ title: 'Editar vídeo', node: box, onClose: () => { if (ed && ed.on) H.N.post({ a: 'recStop' }); }, actions: [{ label: 'Gravar vídeo de novo', kind: 'primary', icon: 'film', onClick: () => { if (ed.on) H.N.post({ a: 'recStop' }); keep(); setTimeout(() => start(j), ed.on ? 700 : 0); } }] });
+  }
+  const plain = t => String(t).replace(/\*+/g, '');
+  function drawRec(k) {
+    if (!ed || !ed.rows[k]) return; const j = ed.j, b = ed.rows[k].b, has = j.rec && j.rec[k]; b.textContent = '';
+    if (ed.on === k) { b.append(button('Parar', 'stop', 'danger', () => H.N.post({ a: 'recStop' }))); b.append(H.el('small', 'rec', '<i></i>Gravando')); return; }
+    b.append(button(has ? 'Regravar' : 'Gravar minha voz', 'mic', '', () => { if (ed.on) return; H.N.post({ a: 'recStart', conv: j.conv, path: j.path, key: k }); }));
+    if (has) b.append(button('Ouvir', 'play', '', async () => { try { const u = URL.createObjectURL(await wsBlob(j.conv, recPath(j, k))), a = new Audio(u); a.onended = () => URL.revokeObjectURL(u); await a.play(); } catch (e) { H.toast('Não consegui tocar.'); } }), button('Apagar', 'trash', '', () => H.N.post({ a: 'recDel', conv: j.conv, path: j.path, key: k })));
+  }
   async function gather(r, d, tick) {
     const j = r.j, images = {}, clips = {}, audio = {}; r.clips = {};
     for (const [n, p] of Object.entries(d.named || {})) { tick('Abrindo fotos…'); images[n] = await picture(j.conv, p); }
     for (const [p, kind] of Object.entries(d.media || {})) { tick('Abrindo ' + p.split('/').pop() + '…'); if (kind === 'image') images[p] = await picture(j.conv, p); else { const bl = await wsBlob(j.conv, p), c = await clipOf(bl, p); r.clips[p] = c; clips[p] = { dur: c.dur }; const a = await oneAudio(await bl.arrayBuffer()); if (a) audio[p] = a; } }
     if (d.music) { tick('Abrindo a música…'); const a = await oneAudio(await (await wsBlob(j.conv, d.music)).arrayBuffer()); if (!a) throw new Error('Não consegui abrir a música: ' + d.music); audio[d.music] = a; }
-    const voice = []; for (let i = 0; i < d.say.length; i++) { tick('Gravando as vozes… ' + (i + 1) + '/' + d.say.length); const p = await speak(d.say[i]); voice.push(p ? new Float32Array(p) : null); }
+    const voice = await voices(j, d.say, tick, () => running === r);
     return { images, clips, audio, voice };
   }
 
+  async function prepare() {
+    if (!base) { const [m, w, font] = await Promise.all([get('vendor/mp4-muxer.js', 'text'), Promise.all([get('../skills/criar-jogo/three.min.js', 'text'), get('video-toon.js', 'text'), get('video-3d.js', 'text'), get('video-kit.js', 'text'), get('video-worker.js', 'text')]).then(x => x.join('\n;')), get('fonts/figtree.woff2', 'arrayBuffer')]); base = { src: m + '\n;' + w + '\n;', font }; }
+  }
   async function next() {
     if (running || !queue.length) return;
     const j = queue.shift(), r = running = { j, w: { terminate() {} }, u: '', dog: 0 };
     awake(true); set(j, 'run', { pct: 0 });
     const bad = (err, scene) => { if (running !== r) return; finish(() => set(j, 'err', { err, scene: !!scene })); if (scene && j.auto) { j.auto = false; H.autofix(j.conv, err); } };
     try {
-      if (!base) { const [m, w, font] = await Promise.all([get('vendor/mp4-muxer.js', 'text'), Promise.all([get('../skills/criar-jogo/three.min.js', 'text'), get('video-toon.js', 'text'), get('video-3d.js', 'text'), get('video-kit.js', 'text'), get('video-worker.js', 'text')]).then(x => x.join('\n;')), get('fonts/figtree.woff2', 'arrayBuffer')]); base = { src: m + '\n;' + w + '\n;', font }; }
+      await prepare();
       if (running !== r) return;
       const off = base.src.split('\n').length;
-      r.u = URL.createObjectURL(new Blob([base.src, '(function(){\n', j.code, '\n})();\n;__start();'], { type: 'text/javascript' }));
+      r.u = URL.createObjectURL(new Blob([base.src, 'self.__edits = ' + JSON.stringify(j.lines || {}) + ';(function(){\n', j.code, '\n})();\n;__start();'], { type: 'text/javascript' }));
       r.w = new Worker(r.u);
       const alive = () => { clearTimeout(r.dog); r.dog = setTimeout(() => bad('A cena travou ou ficou pesada demais. Peça uma versão mais simples.', true), 45000); };
       alive();
@@ -90,14 +152,15 @@
         if (running !== r) return; const d = e.data; alive();
         if (d.k === 'pct') { j.pct = d.p; if (!j.el.querySelector('.v-bar')) return; const s = j.el.querySelector('small'), b = j.el.querySelector('.v-bar i'); if (s && b) { s.textContent = 'Gravando o vídeo… ' + Math.round(d.p * 100) + '%'; b.style.width = d.p * 100 + '%'; } }
         if (d.k === 'need') {
-          const tick = t => { alive(); const s = j.el.querySelector('small'); if (s) s.textContent = t; };
-          try { const g = await gather(r, d, tick); if (running !== r) return; r.w.postMessage({ font: base.font, ...g }, Object.values(g.images)); }
-          catch (x) { bad(x.message || String(x), true); }
+          const beat = setInterval(() => { if (running === r) alive(); else clearInterval(beat); }, 15000), tick = t => { alive(); const s = j.el.querySelector('small'); if (s) s.textContent = t; };
+          try { const g = await gather(r, d, tick); clearInterval(beat); if (running !== r) return; r.w.postMessage({ font: base.font, ...g }, Object.values(g.images)); }
+          catch (x) { clearInterval(beat); bad(x.message || String(x), true); }
         }
         if (d.k === 'frame') { const c = r.clips[d.src], bmp = c ? await frameAt(c, d.t) : null; if (running === r) r.w.postMessage({ k: 'frame', bmp }, bmp ? [bmp] : []); }
         if (d.k === 'err') bad(d.msg === 'SEM_CODEC' ? 'Este aparelho não conseguiu gravar vídeo pelo app. Atualize o "Android System WebView" na Play Store e tente de novo.' : d.msg, d.scene);
         if (d.k === 'done') {
           const info = Math.round(d.dur) + ' s · ' + d.w + '×' + d.h + ' · ' + H.size(d.buf.byteLength) + (d.codec !== 'avc' ? ' · VP9' : '') + (d.audio === 'nenhum' ? ' · sem som' : '') + (d.mute ? ' · sem voz' : '');
+          if (!d.mute && j.voz === 'phone') j.tip = !(H.voice().mode === 'ai');
           if (d.mute) H.toast('Este celular não gerou a voz. O vídeo saiu com legendas.');
           j.url = URL.createObjectURL(new Blob([d.buf], { type: 'video/mp4' }));
           finish(() => set(j, 'done', { info, kept: false }));
@@ -122,7 +185,9 @@
     /* resposta acabou agora: grava sozinho */
     auto(conv, m) { let n = 0; (m.blocks || []).forEach(b => b.kind === 'text' && split(b.text || '').forEach(p => { if (p.code != null) { const j = jobOf(conv, m.id, n++, p.code); if (p.closed && (j.st === 'ask' || j.st === 'none')) { j.auto = true; start(j); } } })); },
     tts(id, b64) { const f = waitTts.get(id); if (f) f(b64); },
-    stat(conv, path, size) { const j = jobs.get(conv + '|' + path); if (j && j.st === 'ask') set(j, size > 0 ? 'saved' : 'none'); },
+aiTts(id, d) { const f = waitAi.get(id); if (f) f(d); }, _test: { cut, tidy, castVoices },
+    rec(d) { if (d.error) H.toast(d.error); if (!ed) return; const was = ed.on; ed.on = d.state === 'on' ? d.key : null; if (was) drawRec(was); drawRec(d.key); },
+    stat(conv, path, size, x) { const j = jobs.get(conv + '|' + path); if (!j) return; if (x) { j.rec = x.rec || {}; j.lines = j.lines || x.lines || {}; if (ed && ed.j === j) Object.keys(ed.rows).forEach(drawRec); } if (j.st === 'ask') set(j, size > 0 ? 'saved' : 'none'); },
     saved(conv, path, err) { const j = jobs.get(conv + '|' + path); if (err) H.toast('O vídeo não foi salvo: ' + err); else if (j) set(j, j.st, { kept: true }); },
     async open(conv, path) {
       const box = H.el('div', 'vcard'), v = document.createElement('video'); v.controls = true; v.playsInline = true; box.appendChild(v);

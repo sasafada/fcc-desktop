@@ -62,6 +62,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         private const val REQ_FILE = 42
         private const val REQ_SAVE = 43
         private const val REQ_PACK = 44
+        private const val REQ_MIC = 45
         private const val UI_URL = "https://appassets.androidplatform.net/assets/ui/index.html"
         private val TEXT_TYPES = mapOf("html" to "text/html", "htm" to "text/html", "css" to "text/css", "js" to "text/javascript", "mjs" to "text/javascript", "json" to "application/json", "svg" to "image/svg+xml", "txt" to "text/plain")
         private const val UI_HOST = "appassets.androidplatform.net"
@@ -272,6 +273,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         var ready = false
         if (ok && t != null) {
             val lang = t.setLanguage(java.util.Locale("pt", "BR"))
+            // a melhor voz brasileira instalada no aparelho
+            try { t.voices?.filter { v -> v.locale.language.startsWith("p") && v.locale.country.take(2).equals("BR", true) && !v.isNetworkConnectionRequired && v.features?.contains("notInstalled") != true }?.maxByOrNull { v -> v.quality }?.let { v -> if (v.quality > (t.voice?.quality ?: 0)) t.voice = v } } catch (_: Exception) {}
             ready = lang >= android.speech.tts.TextToSpeech.LANG_AVAILABLE
             t.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
                 override fun onStart(id: String) {}
@@ -323,6 +326,17 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
 
     override fun keepScreen(on: Boolean) {
         ui.post { if (on) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+
+    private var micDone: ((Boolean) -> Unit)? = null
+    override fun askMic(done: (Boolean) -> Unit) {
+        if (checkSelfPermission("android.permission.RECORD_AUDIO") == android.content.pm.PackageManager.PERMISSION_GRANTED) { done(true); return }
+        micDone = done; requestPermissions(arrayOf("android.permission.RECORD_AUDIO"), REQ_MIC)
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        if (code == REQ_MIC) { val d = micDone; micDone = null; d?.invoke(results.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) }
     }
 
     override fun pickPack() {
