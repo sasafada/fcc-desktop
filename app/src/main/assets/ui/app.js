@@ -157,12 +157,12 @@
   }
   function renderRecent() {
     const list = $('#recent-list'); list.textContent = '';
-    (S.convs || []).slice(0, 20).forEach(c => {
+    const L = (S.convs || []).filter(c => (c.kind || 'code') === kindOf() && (c.preview || c.id === S.conv.id)); $('#recent-t').textContent = 'Recentes em ' + KIND[kindOf()]; L.slice(0, 20).forEach(c => {
       const b = el('button', 'nav' + (c.id === S.conv.id ? ' on' : ''), '<span>' + esc(c.name || 'Conversa') + '</span>'); b.type = 'button';
       holdable(b, () => { N.post({ a: 'openConv', id: c.id }); go('chat'); closeSidebar(); }, () => convMenu(c));
       list.appendChild(b);
     });
-    if (!(S.convs || []).length) list.appendChild(el('p', 'hint', 'Suas conversas aparecem aqui.'));
+    if (!L.length) list.appendChild(el('p', 'hint', 'Suas conversas aparecem aqui.'));
   }
   /* toque abre; segurar mostra opções (sem disparar o toque depois) */
   function holdable(b, tap, hold) {
@@ -264,10 +264,19 @@
   }
   $$('#kind button').forEach(b => b.addEventListener('click', () => {
     if (b.dataset.kind === kindOf()) return;
-    S.conv = Object.assign({}, S.conv, { kind: b.dataset.kind }); N.post({ a: 'kind', kind: b.dataset.kind }); renderChatHeader();
-    if (msgs.length) toast(kindOf() === 'chat' ? 'Chat: só conversa, sem mexer nos arquivos' : kindOf() === 'game' ? 'Jogos: tudo aqui vira jogo' : 'Code: a IA cria e edita arquivos');
-    else if (S.mascot) home.set('happy', 1100).act('nod');
+    toKind(b.dataset.kind); if (S.mascot && !msgs.length) home.set('happy', 1100).act('nod');
   }));
+
+  /* cada aba tem as próprias conversas: o Android abre a última dela e manda as mensagens */
+  function toKind(k) { if (k === kindOf()) return; msgs = []; pending = []; draft = null; renderPending(); S.conv = Object.assign({}, S.conv, { id: '', kind: k, name: '' }); renderChatHeader(); renderMsgs(true); N.post({ a: 'kind', kind: k }); }
+  const KIND = { chat: 'Chat', code: 'Code', game: 'Jogos' }, KIC = { chat: 'msgs', code: 'code', game: 'game' };
+  /* misturar conversas só quando a pessoa pede: levar esta para outra aba, ou trazer o texto de outra para cá */
+  function moveSheet() { openSheet({ title: 'Levar para outra aba', html: '<p>A conversa inteira muda de aba e continua de onde parou.</p>', actions: ['chat', 'code', 'game'].filter(k => k !== kindOf()).map(k => ({ label: KIND[k], icon: KIC[k], onClick: () => { S.conv = Object.assign({}, S.conv, { kind: k }); N.post({ a: 'kindMove', kind: k }); renderChatHeader(); toast('Agora em ' + KIND[k]); } })) }); }
+  function bringSheet() {
+    const l = (S.convs || []).filter(c => c.id !== S.conv.id && c.preview), box = el('div', 'mlist'); if (!l.length) { toast('Não há outra conversa para trazer.'); return; }
+    l.slice(0, 60).forEach(c => { const b = el('button', 'row', ic(KIC[c.kind] || 'code') + '<span class="rt"><b>' + esc(c.name) + '</b><small>' + esc(c.preview) + '</small></span>'); b.type = 'button'; b.addEventListener('click', () => { closeSheet(); N.post({ a: 'bringConv', id: c.id }); }); box.appendChild(b); });
+    openSheet({ title: 'Trazer outra conversa', node: box });
+  }
 
   /* ---------- Vídeo ---------- */
   function videoSheet() {
@@ -288,7 +297,7 @@
     openSheet({ title, node: box, focus: '#mk-t', actions: [{ label: title, kind: 'primary', icon, keep: true, onClick: () => {
       const t = $('#mk-t').value.trim(); if (!t) { toast('Conte sua ideia primeiro.'); $('#mk-t').focus(); return; }
       if (S.gen.running) { toast('Aguarde a resposta terminar.'); return; }
-      closeSheet(); toBuild(icon === 'game'); send(build(t, get));
+      closeSheet(); toBuild(icon === 'game', () => send(build(t, get), true));
     } }] });
   }
   const fieldIdea = (label, ph) => '<label class="fl" for="mk-t">' + label + '</label><textarea id="mk-t" class="field" rows="4" placeholder="' + ph + '"></textarea>', segBox = (label, k, wrap) => '<label class="fl">' + label + '</label><div class="seg' + (wrap ? ' wrap' : '') + '" data-s="' + k + '"></div>';
@@ -301,7 +310,14 @@
       { k: [['Apresentação', 'de apresentação'], ['Loja ou cardápio', 'com itens, sacola e pedido pelo WhatsApp'], ['Portfólio', 'de portfólio'], ['Evento ou convite', 'de evento, com contagem regressiva e confirmação']], c: [['Você escolhe', ''], ['Escuro', ' O visual deve ser escuro e marcante.'], ['Claro', ' O visual deve ser claro e leve.'], ['Colorido', ' O visual deve ser colorido e divertido.'], ['Elegante', ' O visual deve ser elegante e sóbrio.']] }, (t, g) => 'Crie um site ' + g('k') + ': ' + t + (/[.!?]$/.test(t) ? '' : '.') + g('c'));
   }
   /* jogo vai para a aba Jogos e site para o Code, sozinho */
-  function toBuild(game) { const k = kindOf(), to = game ? (k === 'code' && msgs.length ? 'code' : 'game') : 'code'; if (k === to) return; S.conv = Object.assign({}, S.conv, { kind: to }); N.post({ a: 'kind', kind: to }); renderChatHeader(); toast(to === 'game' ? 'Mudei para a aba Jogos' : 'Mudei para o Code, que cria arquivos'); }
+  function toBuild(game, then) {
+    const k = kindOf(), to = game ? (k === 'code' && msgs.length ? 'code' : 'game') : 'code'; if (k === to) { then(); return; }
+    /* começa limpo na aba certa; o Android só recebe o pedido depois de trocar de conversa */
+    const fresh = () => { const files = pending.slice(); toKind(to); N.post({ a: 'newConv' }); waitConv = () => { pending = files; renderPending(); then(); }; };
+    if (!msgs.length) { S.conv = Object.assign({}, S.conv, { kind: to }); N.post({ a: 'kindMove', kind: to }); renderChatHeader(); then(); return; }
+    openSheet({ title: 'Criar em ' + KIND[to], html: '<p>Quer que a IA use o que vocês já conversaram aqui?</p>', actions: [{ label: 'Começar do zero', kind: 'primary', icon: 'plus', onClick: fresh }, { label: 'Levar esta conversa junto', icon: KIC[to], onClick: () => { S.conv = Object.assign({}, S.conv, { kind: to }); N.post({ a: 'kindMove', kind: to }); renderChatHeader(); then(); } }] });
+  }
+  let waitConv = null;
   const BUILD_RX = /\b(cri[ae]r?|fa[cç]a|fazer|mont[ae]r?|desenvolv\w+|ger[ae]r?|program[ae]r?)\b[^.?!]{0,60}\b(sites?|jogos?|joguinhos?|games?|landing|loja (virtual|online)|p[aá]gina (web|de internet))(?![\wà-ú])/i;
 
   /* cartão do que a IA criou: abrir, compartilhar, corrigir */
@@ -316,7 +332,7 @@
     if (st.errs && st.errs.length && !st.run) add('Corrigir', '', 'bug', () => fixApp(b.detail, st.errs)); add('Compartilhar', '', 'share', () => { toast('Preparando o arquivo…'); N.post({ a: 'appShare', conv, path: b.detail }); });
     c.appendChild(btns); return c;
   }
-  function fixApp(path, errs, auto) { if (S.gen.running) { toast('Aguarde a resposta terminar.'); return; } if (kindOf() === 'chat') toBuild(false); send('Testei "' + path + '" e encontrei:\n- ' + errs.join('\n- ') + '\nDescubra a causa, corrija nos arquivos e confira o resto.', auto); }
+  function fixApp(path, errs, auto) { if (S.gen.running) { toast('Aguarde a resposta terminar.'); return; } if (kindOf() === 'chat') { S.conv = Object.assign({}, S.conv, { kind: 'code' }); N.post({ a: 'kindMove', kind: 'code' }); } send('Testei "' + path + '" e encontrei:\n- ' + errs.join('\n- ') + '\nDescubra a causa, corrija nos arquivos e confira o resto.', auto); }
   const redrawApp = path => { const m = [...msgs].reverse().find(x => (x.blocks || []).some(b => b.kind === 'app' && b.detail === path)); if (m) updateMsgDom(m); };
 
   /* cena com erro: pede a correção sozinho, no máximo 2 vezes por pedido */
@@ -543,9 +559,9 @@
   function send(textOverride, auto) {
     if (S.gen.running) return;
     if (!auto) fixes = 0;
-    const said = String(textOverride != null ? textOverride : $('#input').value), wants = BUILD_RX.test(said) && !/v[ií]deo|roteiro|ideias?|\btextos?\b|\blistas?\b|\bresumo|\bnomes?\b/i.test(said), isGame = /\b(jogos?|joguinhos?|games?)\b/i.test(said);
+    const said = String(textOverride != null ? textOverride : $('#input').value), wants = BUILD_RX.test(said) && !/v[ií]deo|roteiro|ideias?\s+(de|para|pra)|\btextos?\b|\blistas?\b|\bresumo|\bnomes?\b/i.test(said), isGame = /\b(jogos?|joguinhos?|games?)\b/i.test(said);
     if (!auto && !pending.length && textOverride == null && Studio.shortcut(said.trim())) { $('#input').value = ''; autosize(); return; }
-    if (wants && (kindOf() === 'chat' || (kindOf() === 'code' && isGame && !msgs.length) || (kindOf() === 'game' && !isGame && !msgs.length))) toBuild(isGame);
+    if (!auto && wants && (kindOf() === 'chat' || (kindOf() === 'code' && isGame && !msgs.length) || (kindOf() === 'game' && !isGame && !msgs.length))) { const files = pending.slice(); toBuild(isGame, () => { pending = files; if (textOverride == null) { $('#input').value = ''; autosize(); } send(said, true); }); return; }
     const ta = $('#input');
     const text = String(textOverride != null ? textOverride : ta.value).trim();
     if (!text && !pending.length) return;
@@ -565,6 +581,7 @@
   $('#send-btn').addEventListener('click', () => { if (S.gen.running) N.post({ a: 'stop' }); else send(); });
   $('#attach-btn').addEventListener('click', () => openSheet({ title: 'Adicionar', actions: [
     { label: 'Anexar foto ou arquivo', icon: 'file', onClick: () => N.post({ a: 'attach' }) },
+    { label: 'Trazer outra conversa', icon: 'msgs', keep: true, onClick: () => bringSheet() },
     { label: 'Criar site', icon: 'globe', keep: true, onClick: () => siteSheet() },
     { label: 'Criar jogo', icon: 'game', keep: true, onClick: () => gameSheet() },
     { label: 'Criar vídeo MP4', icon: 'film', keep: true, onClick: () => videoSheet() },
@@ -775,7 +792,7 @@
   function askPack(d) { packOn = false; openSheet({ title: 'Este plugin faz mais', html: '<p><b>' + esc(d.ask.join(', ')) + '</b> traz ' + esc(d.parts.join(' e ')) + '. Isso pode mexer nos seus arquivos ou na internet sem a IA pedir.</p><p style="margin-top:10px">Se não conhece quem fez, adicione só as instruções.</p>', actions: [{ label: 'Só as instruções', kind: 'primary', keep: true, onClick: () => packGo(d.keys, 'safe') }, { label: 'Adicionar tudo', keep: true, onClick: () => packGo(d.keys, 'all') }] }); }
 
   function aboutSheet() {
-    openSheet({ title: 'Sobre o app', html: '<p><b>' + esc(NOME) + '</b> é um projeto autoral e independente de <b>' + esc(APP.autor || 'sasafada') + '</b>.</p><p style="margin-top:10px">O robô, o visual, as telas e o estúdio de vídeo com seus personagens foram criados para este app.</p><p class="fine">© 2026 ' + esc(APP.autor || 'sasafada') + '. Motor de conexão com as IAs: <span class="lnk" data-href="https://github.com/Alishahryar1/free-claude-code">Free Claude Code</span>, © 2026 Ali Khokhar, modificado, sob <span class="lnk" data-href="https://www.gnu.org/licenses/agpl-3.0.html">AGPL-3.0</span>, sem garantia. <span class="lnk" data-href="https://github.com/sasafada/fcc-desktop">Código-fonte</span>.</p>', actions: [{ label: 'Fechar' }] });
+    openSheet({ title: 'Sobre o app', html: '<p><b>' + esc(NOME) + '</b> é um projeto autoral e independente de <b>' + esc(APP.autor || 'sasafada') + '</b>.</p><p style="margin-top:10px">O robô, o visual, as telas e o estúdio de vídeo com seus personagens foram criados para este app.</p><p class="fine">© 2026 ' + esc(APP.autor || 'sasafada') + '. Motor de conexão com as IAs: <span class="lnk" data-href="https://github.com/Alishahryar1/free-claude-code">Free Claude Code</span>, © 2026 Ali Khokhar, modificado, sob <span class="lnk" data-href="https://www.gnu.org/licenses/agpl-3.0.html">AGPL-3.0</span>, sem garantia. <span class="lnk" data-href="https://github.com/sasafada/sasa-ai">Licença e mudanças nesse motor</span>.</p>', actions: [{ label: 'Fechar' }] });
   }
 
   /* ---------- Atualização: compara com o último Release publicado no GitHub ---------- */
@@ -834,9 +851,11 @@
   $('#chat-menu').addEventListener('click', () => openSheet({
     title: S.conv.name, actions: [
       { label: 'Renomear', icon: 'edit', onClick: () => promptSheet('Renomear conversa', S.conv.name, 'Salvar', v => v.trim() && N.post({ a: 'renameConv', id: S.conv.id, name: v.trim() })) },
+      { label: 'Levar para outra aba', icon: 'share', keep: true, onClick: moveSheet },
+      { label: 'Trazer outra conversa', icon: 'msgs', keep: true, onClick: bringSheet },
       { label: 'Projetos e arquivos', icon: 'folder', onClick: () => go('projects') },
       { label: 'Sincronizar agora', icon: 'refresh', onClick: () => N.post({ a: 'syncNow' }) },
-      { label: 'Excluir conversa', kind: 'danger', icon: 'trash', onClick: () => confirmSheet('Excluir conversa?', 'O histórico será apagado. Os arquivos da pasta não são removidos.', 'Excluir', () => N.post({ a: 'deleteConv', id: S.conv.id })) },
+      { label: 'Excluir conversa', kind: 'danger', icon: 'trash', onClick: () => confirmSheet('Excluir conversa?', (S.conv.folder || {}).kind === 'saf' ? 'O histórico será apagado. Os arquivos da pasta do celular continuam lá.' : 'O histórico e tudo o que foi criado nesta conversa serão apagados.', 'Excluir', () => N.post({ a: 'deleteConv', id: S.conv.id })) },
       { label: 'Fechar' }]
   }));
 
@@ -887,7 +906,7 @@
       }
       if (prevFolder !== (S.conv.folder || {}).kind && view === 'projects') lsDir(fs.path);
     },
-    messages(convId, arr) { if (convId !== S.conv.id) return; msgs = arr || []; renderMsgs(true); },
+    messages(convId, arr) { if (convId !== S.conv.id) return; msgs = arr || []; renderMsgs(true); if (waitConv && !msgs.length) { const f = waitConv; waitConv = null; f(); } },
     msg(convId, m) {
       if (convId !== S.conv.id) return;
       const i = msgs.findIndex(x => x.id === m.id);

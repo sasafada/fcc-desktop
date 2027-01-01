@@ -117,11 +117,13 @@ class ChatController(private val ctx: Context, private val host: Host) {
             "ready" -> pushAll()
             "send" -> send((m["text"] as? String).orEmpty(), (m["files"] as? List<Any?>).orEmpty().mapNotNull { it as? Map<String, Any?> })
             "stop" -> stop(store.active().id)
-            "newConv" -> { val c = store.add("", prefs.getString("kind", "code") ?: "code"); store.setActive(c.id); pushAll(); host.js("FCC.go('chat')") }
+            "newConv" -> { val a = store.active(); val c = if (msgsOf(a.id).isEmpty()) a else store.add("", a.kind); store.setActive(c.id); rememberTab(); pushAll(); host.js("FCC.go('chat')") }
             "openConv" -> (m["id"] as? String)?.let { openConv(it) }
             "renameConv" -> { val c = store.find(m["id"] as? String ?: ""); val n = (m["name"] as? String)?.trim().orEmpty(); if (c != null && n.isNotEmpty()) { c.name = n.take(80); store.save(); pushState() } }
             "deleteConv" -> (m["id"] as? String)?.let { deleteConv(it) }
-            "kind" -> { val k = (m["kind"] as? String)?.takeIf { it == "chat" || it == "game" } ?: "code"; store.active().kind = k; store.save(); prefs.edit().putString("kind", k).apply(); pushState() }
+            "kind" -> openKind(kindIn(m))
+            "kindMove" -> { val k = kindIn(m); store.active().kind = k; store.save(); rememberTab(); pushState() }
+            "bringConv" -> bringConv(m["id"] as? String ?: "")
             "stat" -> videoStat(m["conv"] as? String ?: "", m["path"] as? String ?: "")
             "videoPart" -> filePool.execute { videoPart(m) }
             "videoExport" -> {
@@ -197,11 +199,40 @@ class ChatController(private val ctx: Context, private val host: Host) {
 
     private fun msgsOf(id: String): MutableList<Message> = cache.getOrPut(id) { chats.load(id) }
 
+    private fun kindIn(m: Map<String, Any?>) = (m["kind"] as? String)?.takeIf { it == "chat" || it == "game" } ?: "code"
+    private fun rememberTab() { val c = store.active(); prefs.edit().putString("kind", c.kind).putString("last_${c.kind}", c.id).apply() }
+
+    /** Cada aba tem as próprias conversas: volta para a última dela, ou começa uma em branco. */
+    private fun openKind(k: String) {
+        val now = store.active(); if (now.kind == k) return
+        // uma conversa ainda em branco só troca de aba, para não deixar várias vazias na lista
+        val last = store.find(prefs.getString("last_$k", "").orEmpty())?.takeIf { it.kind == k }
+        val to = last ?: store.items.lastOrNull { it.kind == k }
+        if (to != null) openConv(to.id) else if (msgsOf(now.id).isEmpty() && now.treeUri == null && !now.internal) { now.kind = k; store.save(); rememberTab(); pushAll() }
+        else openConv(store.add("", k).id)
+    }
+
+    /** Leva o texto de outra conversa para esta, como anexo. Só acontece quando a pessoa escolhe. */
+    private fun bringConv(id: String) {
+        val from = store.find(id) ?: return; val c = store.active(); if (from.id == c.id) return
+        val text = msgsOf(id).toList().mapNotNull { x -> val t = synchronized(x) { x.plainText() }.trim(); if (t.isEmpty()) null else (if (x.role == "user") "## Pessoa" else "## Assistente") + "\n" + t }
+        if (text.isEmpty()) { toast("Essa conversa está vazia."); return }
+        val title = "conversa-" + Skills.slug(from.name).ifEmpty { "anterior" }.take(40) + ".md"
+        filePool.execute {
+            try {
+                val dir = File(Workspace.dir(ctx, c.id), "anexos").apply { mkdirs() }
+                var body = text.joinToString("\n\n"); if (body.length > 120_000) body = "(começo cortado)\n" + body.takeLast(120_000)
+                File(dir, title).writeText("# Conversa anterior: ${from.name}\nUse como contexto do que já foi combinado.\n\n$body")
+                ui.post { if (store.active().id == c.id) host.js("FCC.attached(${MiniJson.stringify(listOf(mapOf("name" to title, "path" to "anexos/$title")))})") }
+            } catch (e: Exception) { toast("Não consegui trazer a conversa: ${e.message}") }
+        }
+    }
+
     private fun openConv(id: String) {
         val prev = store.active()
         if (prev.id != id) syncQuiet(prev)
         if (store.find(id) == null) return
-        store.setActive(id)
+        store.setActive(id); rememberTab()
         pushAll()
         val c = store.active()
         if (c.treeUri != null) syncQuiet(c)
@@ -213,7 +244,9 @@ class ChatController(private val ctx: Context, private val host: Host) {
         c.treeUri?.let { t -> if (store.items.none { it.id != id && it.treeUri == t }) Workspace.releasePermission(ctx, t) }
         Workspace.deleteAll(ctx, id)
         chats.delete(id); cache.remove(id)
+        val open = store.activeId == id
         store.remove(id)
+        if (open) { store.setActive((store.items.lastOrNull { it.kind == c.kind } ?: store.add("", c.kind)).id); rememberTab() }   // continua na mesma aba
         pushAll()
     }
 
