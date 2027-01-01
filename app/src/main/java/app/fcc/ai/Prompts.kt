@@ -37,7 +37,7 @@ object Prompts {
 
     private val VIDEO_RX = Regex("v[ií]deo|\\bmp4\\b|\\bclipe|anima[çc]|\\breels?\\b|\\bshorts?\\b|tik ?tok|\\bstories?\\b|\\bvinheta|\\bdesenho|cartoon|historinha|\\bcurta\\b", RegexOption.IGNORE_CASE)
 
-    private val GAME_RX = Regex("\\b(jogos?|joguinhos?|games?|quiz|quizz|gamer|puzzle|quebra-cabe[çc]a|labirinto|plataforma 2d|simulador)\\b", RegexOption.IGNORE_CASE)
+    private val GAME_RX = Regex("\\b(jogos?|joguinhos?|games?|quiz|quizz|gamer|puzzle|quebra-cabe[çc]a|labirinto|plataforma 2d|simulador|jog[áa]vel|cobrinha|tetris|flappy|pac-?man|ca[çc]a-palavras|rpg|tower defen[sc]e|jogo da velha|lig ?4|2048)\\b", RegexOption.IGNORE_CASE)
     private val SITE_RX = Regex("\\b(sites?|website|web ?site|landing|p[áa]gina|loja virtual|loja online|card[áa]pio|portf[óo]lio|convite|curr[íi]culo|html|dashboard|painel|blog)\\b", RegexOption.IGNORE_CASE)
 
     /** Habilidades do app que este pedido usa: por palavra ou porque a conversa já está trabalhando nisso. */

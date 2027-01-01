@@ -124,7 +124,7 @@
     return '';
   }
   function renderChrome() {
-    $('#ver').textContent = 'v' + S.version; checkUpdate();
+    $('#ver').textContent = 'v' + S.version; checkUpdate(); renderStart();
     const nm = (S.user.name || 'U').trim();
     $('#avatar').textContent = (nm[0] || 'U').toUpperCase();
     $('#uname').textContent = S.user.name || 'Configurações';
@@ -204,12 +204,25 @@
   let cat = null, catErr = '', catBusy = false, sheetKind = 'chat', drawModels = null;
   const STRONG = /opus|sonnet|fable|gpt-5|gemini.*pro|deepseek-(v|r)\d|kimi-k|glm-\d|qwen3.*(coder|max|235b|397b)|ultra|grok-4|minimax-m|mistral-large/i;
   function askModels(refresh) { catBusy = true; catErr = ''; if (drawModels) drawModels(); N.post({ a: 'models', refresh: !!refresh }); }
+  /* ---------- primeiro uso: conectar, escolher o modelo, criar ---------- */
+  const FREE = ['nvidia_nim', 'gemini', 'open_router', 'groq'], provOk = id => !!id && ((cat && cat.providers) || []).some(p => p.ready && p.id === String(id).split('/')[0]);
+  let startAsked = false, startAs = '';
+  function renderStart() {
+    const box = $('#start'); if (!box) return; if (!cat && !catBusy && !startAsked && S.server.state === 'READY') { startAsked = true; askModels(false); }
+    const P = (cat && cat.providers) || [], step = !P.length ? 0 : !P.some(p => p.ready) ? 1 : provOk(picked(kindOf())) ? 0 : 2, as = step + '|' + kindOf();
+    box.hidden = !step; $('#sugg-home').hidden = !!step; if (as === startAs) return; startAs = as; box.textContent = ''; if (!step) return;
+    [['Conecte uma IA', 'Crie uma chave grátis no site e cole aqui'], ['Escolha o modelo', 'Os mais capazes aparecem primeiro'], ['Peça o que quiser', 'Um site, um jogo, um vídeo']].forEach(([t, d], i) => {
+      const n = i + 1, r = el('div', 'passo' + (n === step ? ' on' : n < step ? ' ok' : ''), '<i>' + (n < step ? ic('check') : n) + '</i><span class="rt"><b>' + t + '</b><small>' + d + '</small></span>'); box.appendChild(r); if (n !== step) return;
+      const b = el('div', 'btns'), add = (x, k, fn) => { const q = el('button', 'btn ' + k, esc(x)); q.type = 'button'; q.addEventListener('click', fn); b.appendChild(q); };
+      if (n === 1) { FREE.slice(0, 3).map(id => P.find(p => p.id === id && p.key)).filter(Boolean).forEach((p, k) => add(p.name, k ? '' : 'primary', () => keySheet(p))); add('Outros', '', connectSheet); } else add('Escolher modelo', 'primary', () => modelSheet(kindOf())); box.appendChild(b);
+    });
+  }
   function modelSheet(kind) {
     sheetKind = kind || kindOf(); let all = false;
     const box = el('div', 'brain'), seg = el('div', 'seg'), find = el('label', 'find', ic('search', 'dim') + '<input type="search" placeholder="Buscar modelo" autocomplete="off">'), list = el('div', 'mlist'), q = $('input', find);
     const tabs = () => { seg.textContent = ''; [['chat', 'Chat'], ['code', 'Code']].forEach(([id, t]) => { const b = el('button', id === sheetKind ? 'on' : '', t); b.type = 'button'; b.addEventListener('click', () => { sheetKind = id; tabs(); draw(); }); seg.appendChild(b); }); };
     const head = t => list.appendChild(el('h4', '', esc(t)));
-    const item = m => { const on = picked(sheetKind) === m.id, b = el('button', 'row' + (on ? ' on' : ''), '<span class="rt"><b>' + esc(m.name) + '</b><small>' + esc(m.provider) + '</small></span>' + (on ? ic('check', 'acc') : '')); b.type = 'button'; b.addEventListener('click', () => { S.picked = Object.assign({}, S.picked, { [sheetKind]: m.id }); N.post({ a: 'pickModel', kind: sheetKind, id: m.id }); closeSheet(); renderChrome(); toast((sheetKind === 'chat' ? 'Chat' : 'Code') + ' agora usa ' + shortName(m.id)); }); list.appendChild(b); };
+    const item = m => { const on = picked(sheetKind) === m.id, b = el('button', 'row' + (on ? ' on' : ''), '<span class="rt"><b>' + esc(m.name) + '</b><small>' + esc(m.provider) + '</small></span>' + (on ? ic('check', 'acc') : '')); b.type = 'button'; b.addEventListener('click', () => { const other = sheetKind === 'chat' ? 'code' : 'chat', both = cat && !provOk(picked(other)); [sheetKind].concat(both ? other : []).forEach(k => { S.picked = Object.assign({}, S.picked, { [k]: m.id }); N.post({ a: 'pickModel', kind: k, id: m.id }); }); closeSheet(); renderChrome(); toast((both ? 'O app' : sheetKind === 'chat' ? 'Chat' : 'Code') + ' agora usa ' + shortName(m.id)); }); list.appendChild(b); };
     function draw() {
       list.textContent = ''; const s = q.value.trim().toLowerCase(), M = ((cat && cat.models) || []).filter(m => m.ready !== false), hit = M.filter(m => !s || (m.id + ' ' + m.name + ' ' + m.provider).toLowerCase().includes(s));
       if (catBusy && !M.length) { list.appendChild(el('p', 'tip', '<i class="spin"></i> Carregando modelos…')); return; }
@@ -228,12 +241,12 @@
   function connectSheet() {
     const box = el('div', 'brain'), find = el('label', 'find', ic('search', 'dim') + '<input type="search" placeholder="Buscar provedor" autocomplete="off">'), list = el('div', 'mlist'), q = $('input', find);
     const draw = () => { list.textContent = ''; const P = (cat && cat.providers) || [], s = q.value.trim().toLowerCase(); if (!P.length) { list.appendChild(el('p', 'tip', catErr ? esc(catErr) : '<i class="spin"></i> Carregando…')); return; }
-      const TOP = ['anthropic', 'openai', 'github_copilot', 'openai_api', 'google', 'gemini', 'open_router', 'groq', 'nvidia_nim'], rank = p => { const i = TOP.indexOf(p.id); return (p.ready ? 0 : 100) + (i < 0 ? 50 : i); };
-      P.filter(p => p.kind !== 'other' && (!s || p.name.toLowerCase().includes(s))).sort((x, y) => rank(x) - rank(y) || x.name.localeCompare(y.name)).forEach(p => { const b = el('button', 'row', '<span class="rt"><b>' + esc(p.name) + '</b><small>' + (p.ready ? 'Conectado' : p.kind === 'account' ? 'Entrar com a conta' : 'Usar chave de API') + '</small></span>' + (p.ready ? ic('check', 'acc') : ic('next', 'dim'))); b.type = 'button'; b.addEventListener('click', () => { if (p.kind === 'account') { closeSheet(); N.post({ a: 'admin' }); } else keySheet(p); }); list.appendChild(b); }); };
+      const TOP = FREE.concat('anthropic', 'openai', 'github_copilot', 'openai_api', 'google'), rank = p => { const i = TOP.indexOf(p.id); return (p.ready ? 0 : 100) + (i < 0 ? 50 : i); };
+      P.filter(p => p.kind !== 'other' && (!s || p.name.toLowerCase().includes(s))).sort((x, y) => rank(x) - rank(y) || x.name.localeCompare(y.name)).forEach(p => { const b = el('button', 'row', '<span class="rt"><b>' + esc(p.name) + '</b><small>' + (p.ready ? 'Conectado' : p.kind === 'account' ? 'Entrar com a conta' : FREE.includes(p.id) ? 'Chave de API com plano grátis' : 'Usar chave de API') + '</small></span>' + (p.ready ? ic('check', 'acc') : ic('next', 'dim'))); b.type = 'button'; b.addEventListener('click', () => { if (p.kind === 'account') { closeSheet(); N.post({ a: 'admin' }); } else keySheet(p); }); list.appendChild(b); }); };
     drawModels = () => { if (box.isConnected) draw(); }; q.addEventListener('input', draw); box.append(find, list); openSheet({ title: 'Conectar provedor', node: box }); if (!cat) askModels(false); draw();
   }
   function keySheet(p) {
-    const box = el('div', '', '<p>Cole a chave de API de ' + esc(p.name) + '. Ela fica guardada só neste celular.</p><input id="k-input" class="field" type="password" placeholder="Cole a chave aqui" autocomplete="off" style="margin-top:12px">');
+    const box = el('div', '', '<p>' + (p.link ? 'Toque em <b>Onde pegar a chave</b>, entre na sua conta, crie uma chave e copie. Depois cole aqui.' : 'Cole a chave de API de ' + esc(p.name) + '.') + ' Ela fica guardada só neste celular.' + (FREE.includes(p.id) ? ' O plano grátis tem limite de pedidos por dia.' : '') + '</p><input id="k-input" class="field" type="password" placeholder="Cole a chave aqui" autocomplete="off" style="margin-top:12px">');
     openSheet({ title: p.name, node: box, focus: '#k-input', actions: [{ label: 'Salvar chave', kind: 'primary', keep: true, onClick: () => { const v = $('#k-input').value.trim(); if (!v) { toast('Cole a chave primeiro.'); return; } $('#sheet-actions .btn').disabled = true; $('#sheet-actions .btn').textContent = 'Conferindo…'; N.raw({ a: 'addKey', key: p.key, name: p.name, value: v }); } }, p.link ? { label: 'Onde pegar a chave', keep: true, onClick: () => N.post({ a: 'open', url: p.link }) } : null, { label: 'Voltar', keep: true, onClick: connectSheet }].filter(Boolean) });
   }
 
@@ -247,7 +260,7 @@
     document.body.classList.toggle('k-chat', k === 'chat');
     $('#input').placeholder = k === 'chat' ? 'Pergunte qualquer coisa' : 'Peça algo para o seu projeto';
     $('#ask').textContent = k === 'chat' ? 'Como posso ajudar?' : 'O que vamos criar?';
-    buildSugg($('#sugg-home'));
+    buildSugg($('#sugg-home')); renderStart();
   }
   $$('#kind button').forEach(b => b.addEventListener('click', () => {
     if (b.dataset.kind === kindOf()) return;
@@ -895,6 +908,7 @@
       openSheet({ title: name, node: pre, actions: [{ label: 'Copiar conteúdo', icon: 'copy', keep: true, onClick: () => { N.post({ a: 'copy', text: data.text }); toast('Copiado'); } }, { label: 'Fechar' }] });
     },
     models(d) { catBusy = false; if (d.error) catErr = d.error; else { cat = d; catErr = ''; if (d.default) S.model = d.default; } if (drawModels) drawModels(); renderChrome(); },
+    adminClosed() { askModels(false); },
     keySaved(name, err) { if (err) { toast(err); const b = $('#sheet-actions .btn'); if (b && $('#k-input')) { b.disabled = false; b.textContent = 'Salvar chave'; } } else { toast(name + ' conectado'); catBusy = true; modelSheet(sheetKind); } },
     skills(list) { skills = list; if (view === 'skills') renderSkills(); },
 skillDone(d) { if (d.error) toast(d.error); else { closeSheet(); toast('Habilidade salva'); } },

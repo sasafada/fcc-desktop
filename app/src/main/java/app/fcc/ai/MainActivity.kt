@@ -515,7 +515,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         w = newObraWeb(conv, true) { v ->
             ui.postDelayed({
                 if (!over) v.evaluateJavascript("window.__fiscal?__fiscal.comecar():''") { kind ->
-                    ui.postDelayed({ if (!over) v.evaluateJavascript("window.__fiscal?__fiscal.resultado():'[]'") { r -> finish(readErrors(r)) } }, if (kind?.contains("jogo") == true) 4500L else 1900L)
+                    ui.postDelayed({ if (!over) v.evaluateJavascript("window.__fiscal?__fiscal.resultado():'[]'") { r -> finish(readErrors(r)) } }, if (kind?.contains("jogo") == true) 5200L else 1900L)
                 }
             }, 900)
         }
@@ -630,7 +630,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
 
     private fun closeAdmin() {
         adminOverlay?.visibility = View.GONE
-        controller.refreshModel()
+        controller.refreshModel(); js("window.FCC&&FCC.adminClosed&&FCC.adminClosed()")
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(frame.windowToken, 0)
     }
 

@@ -97,8 +97,11 @@
     const todo = say.map((q, i) => i).filter(i => !out[i]), G = castVoices(say, H.voice().narrator).map(g => ({ ...g, at: g.at.filter(i => todo.includes(i)) })).filter(g => g.at.length); let n = 0;
     for (const g of G) { if (!live()) return; tick('Criando as vozes… ' + (++n) + '/' + G.length); const T = g.at.map(i => dot(say[i].text)); let parts = null; const x = await askWait(T.join(' <long pause>\n'), g.voice, g.style, tick); if (!x) throw new Error('O áudio da IA veio com defeito.'); parts = cut(x, T); if (!parts) { parts = []; for (let k = 0; k < T.length; k++) { if (!live()) return; tick('Criando as vozes… ' + n + '/' + G.length + ' (' + (k + 1) + ')'); parts.push(await askWait(T[k], g.voice, g.style, tick)); } } g.at.forEach((i, k) => { const y = tidy(parts[k]); out[i] = y && faster(y, g.up); }); }
   }
+  const same = t => plain(t).toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
   async function voices(j, say, tick, live) {
     const out = new Array(say.length).fill(null); for (let i = 0; i < say.length; i++) if (j.rec && j.rec[say[i].key]) { try { out[i] = tidy(await oneAudio(await (await wsBlob(j.conv, recPath(j, say[i].key))).arrayBuffer())); } catch (e) { /* usa a outra voz */ } }
+    /* falas que a pessoa já gravou em outra versão deste vídeo */
+    for (let i = 0; i < say.length; i++) if (!out[i] && j.lib) { const p = j.lib[same(say[i].text)]; if (p) try { out[i] = tidy(await oneAudio(await (await wsBlob(j.conv, p)).arrayBuffer())); } catch (e) { /* segue com a outra voz */ } }
     j.voz = out.some(Boolean) ? 'mic' : 'phone'; const V = H.voice();
     if (V.mode === 'ai' && V.hasKey && out.some(v => !v)) { const mine = out.slice(); try { await aiVoices(say, out, tick, live); j.voz = 'ai'; } catch (e) { for (let i = 0; i < out.length; i++) out[i] = mine[i]; H.toast(e.message + ' Usei a voz do celular.'); } }
     for (let i = 0; i < say.length; i++) if (!out[i] && live()) { tick('Gravando as vozes… ' + (i + 1) + '/' + say.length); const p = await speak(say[i]); out[i] = p; } return out.map(p => (p ? new Float32Array(p) : null));
@@ -111,9 +114,9 @@
   async function edit(j) {
     if (j.st === 'run' || j.st === 'wait') { H.toast('Espere a gravação terminar.'); return; } let L; try { L = await linesOf(j); } catch (e) { H.toast(e.message); return; } if (!L.length) { H.toast('Este vídeo não tem falas.'); return; }
     const box = H.el('div', 'falas'), V = H.voice(), top = H.el('button', 'row vz', H.ic('mic') + '<span class="rt"><b>' + (V.mode === 'ai' && V.hasKey ? 'Voz de IA' : 'Voz do celular') + '</b><small>Toque para trocar a voz</small></span>' + H.ic('next', 'dim')); top.type = 'button'; top.addEventListener('click', () => { keep(); H.voiceSheet(() => edit(j)); }); box.appendChild(top); ed = { j, rows: {}, on: null };
-    const keep = () => { const m = {}; L.forEach(q => { const t = ed.rows[q.key].ta.value.trim(); if (t !== plain(q.orig)) m[q.key] = t; }); j.lines = m; H.N.post({ a: 'videoEdit', conv: j.conv, path: j.path, lines: m }); };
-    L.forEach(q => { const r = H.el('div', 'fala', '<label>' + H.esc(q.who || 'Narrador') + '</label>'), ta = H.el('textarea', 'field'), b = H.el('div', 'btns'); ta.rows = 2; ta.maxLength = 600; ta.setAttribute('aria-label', 'Fala de ' + (q.who || 'Narrador')); ta.value = j.lines && j.lines[q.key] != null ? j.lines[q.key] : plain(q.orig); r.append(ta, b); box.appendChild(r); ed.rows[q.key] = { ta, b }; drawRec(q.key); });
-    H.openSheet({ title: 'Editar vídeo', node: box, onClose: () => { if (ed && ed.on) H.N.post({ a: 'recStop' }); }, actions: [{ label: 'Gravar vídeo de novo', kind: 'primary', icon: 'film', onClick: () => { if (ed.on) H.N.post({ a: 'recStop' }); keep(); setTimeout(() => start(j), ed.on ? 700 : 0); } }] });
+    const rows = ed.rows; let was = null; const keep = () => { const m = {}, all = {}; L.forEach(q => { const t = rows[q.key].ta.value.trim(); all[q.key] = { who: q.who || 'Narrador', de: plain(q.orig), para: t }; if (t !== plain(q.orig)) m[q.key] = t; }); j.lines = m; const now = JSON.stringify([all, j.rec]); if (now === was) return; was = now; H.N.post({ a: 'videoEdit', conv: j.conv, path: j.path, lines: m, all }); };
+    L.forEach(q => { const r = H.el('div', 'fala', '<label>' + H.esc(q.who || 'Narrador') + '</label>'), ta = H.el('textarea', 'field'), b = H.el('div', 'btns'); ta.rows = 2; ta.maxLength = 600; ta.setAttribute('aria-label', 'Fala de ' + (q.who || 'Narrador')); ta.value = j.lines && j.lines[q.key] != null ? j.lines[q.key] : plain(q.orig); r.append(ta, b); box.appendChild(r); ed.rows[q.key] = { ta, b }; drawRec(q.key); }); ed.keep = keep;
+    H.openSheet({ title: 'Editar vídeo', node: box, onClose: () => { if (ed && ed.on) H.N.post({ a: 'recStop' }); keep(); }, actions: [{ label: 'Gravar vídeo de novo', kind: 'primary', icon: 'film', onClick: () => { if (ed.on) H.N.post({ a: 'recStop' }); keep(); setTimeout(() => start(j), ed.on ? 700 : 0); } }] });
   }
   const plain = t => String(t).replace(/\*+/g, '');
   function drawRec(k) {
@@ -187,7 +190,7 @@
     tts(id, b64) { const f = waitTts.get(id); if (f) f(b64); },
 aiTts(id, d) { const f = waitAi.get(id); if (f) f(d); }, _test: { cut, tidy, castVoices },
     rec(d) { if (d.error) H.toast(d.error); if (!ed) return; const was = ed.on; ed.on = d.state === 'on' ? d.key : null; if (was) drawRec(was); drawRec(d.key); },
-    stat(conv, path, size, x) { const j = jobs.get(conv + '|' + path); if (!j) return; if (x) { j.rec = x.rec || {}; j.lines = j.lines || x.lines || {}; if (ed && ed.j === j) Object.keys(ed.rows).forEach(drawRec); } if (j.st === 'ask') set(j, size > 0 ? 'saved' : 'none'); },
+    stat(conv, path, size, x) { const j = jobs.get(conv + '|' + path); if (!j) return; if (x) { j.rec = x.rec || {}; j.lib = {}; (x.lib || []).forEach(q => { const k = same(q.t); if (k) j.lib[k] = q.p; }); j.lines = j.lines || x.lines || {}; if (ed && ed.j === j && ed.keep) { Object.keys(ed.rows).forEach(drawRec); ed.keep(); } } if (j.st === 'ask') set(j, size > 0 ? 'saved' : 'none'); },
     saved(conv, path, err) { const j = jobs.get(conv + '|' + path); if (err) H.toast('O vídeo não foi salvo: ' + err); else if (j) set(j, j.st, { kept: true }); },
     async open(conv, path) {
       const box = H.el('div', 'vcard'), v = document.createElement('video'); v.controls = true; v.playsInline = true; box.appendChild(v);

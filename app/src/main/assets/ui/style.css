@@ -148,3 +148,5 @@ code,pre { font-family:ui-monospace,"Roboto Mono",monospace; } .md :not(pre) > c
 .fine { margin-top:14px; font-size:13px; color:var(--tx3); }
 @media (min-width:756px) { .mate { margin-left:calc(50% - 360px); } }
 @media (prefers-reduced-motion:reduce) { *,*::before { animation-duration:0s !important; transition:none !important; } }
+
+.start { width:min(100%,420px); margin:0 auto; text-align:left; padding:8px 12px 12px; } .start[hidden],.sugg[hidden] { display:none; } .passo { display:flex; align-items:center; gap:12px; min-height:52px; color:var(--tx2); } .passo > i { display:grid; place-items:center; width:28px; height:28px; flex:none; border-radius:50%; border:1px solid var(--line); font-style:normal; font-size:14px; font-weight:600; } .passo.on { color:var(--tx); } .passo.on > i,.passo.ok > i { background:var(--accent); color:var(--onacc); border-color:transparent; } .passo > i .i { width:16px; height:16px; } .passo small { display:block; } .start .btns { margin:4px 0 8px 40px; display:grid; grid-template-columns:repeat(auto-fit,minmax(112px,1fr)); gap:8px; } .start .btn { padding:0 8px; font-size:14px; white-space:nowrap; }

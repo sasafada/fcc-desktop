@@ -4,10 +4,56 @@ description: Use sempre que pedirem um jogo, game, quiz jogável, simulador ou b
 ---
 # Criar jogos
 
-O aplicativo abre o jogo sozinho, testa jogando por alguns segundos e avisa se houver erro. Entregue uma pasta com `index.html` pronto para jogar. Não peça para a pessoa instalar nada e não use CDN nem imagens da internet.
+O aplicativo abre o jogo, joga sozinho mais de um minuto em modo acelerado e avisa se achar defeito: erro, comando que não responde, derrota sem tempo de reagir, personagem fora da tela. Entregue uma pasta com `index.html` pronto para jogar. Não peça para a pessoa instalar nada e não use CDN nem imagens da internet.
 
-## O motor já existe: jogo-kit.js
-Basta citar o arquivo no HTML; o aplicativo coloca `jogo-kit.js`, `jogo3d-kit.js` e `three.min.js` na pasta sozinho. Não copie, não reescreva e não estranhe se eles ainda não estiverem lá. O kit já cuida de: tela inicial, pausa, fim de jogo, recorde salvo, vidas, pontos, botões de toque, teclado, tela cheia em qualquer celular, sons, música, partículas, tremor e fundos animados. Escreva só as regras e o conteúdo.
+## Comece por um molde pronto
+`jogo-moldes.js` traz jogos completos e testados, com fases, poderes, chefes ou adversário, toque e dificuldade em curva. Se o pedido se parece com um deles, use o molde: o resultado sai melhor e sem defeitos. O seu trabalho passa a ser o tema, os personagens, os textos e uma regra própria que deixe o jogo único. Basta citar os arquivos no HTML; o aplicativo coloca os dois na pasta sozinho.
+
+```html
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Gato na Feira</title></head><body>
+<script src="jogo-kit.js"></script><script src="jogo-moldes.js"></script>
+<script>
+let fome;
+Jogo.molde('plataforma', {
+  titulo: 'Gato na Feira', instrucoes: 'Pule nas barracas, pegue os peixes e fuja dos cachorros.', cor: '#ff9a3d',
+  heroi: '🐱', item: { figura: '🐟', pontos: 15 }, inimigos: ['🐶', { figura: '🐝', voa: true }, { figura: '🦀', vida: 2 }], chefe: { figura: '🐕', cor: '#a0522d' },
+  fundo: ['ceu', 'cidade', 'noite'], piso: ['grama', 'pedra', 'metal'], fases: 6, vidas: 4, final: 'O gato jantou como um rei!',
+  criar(j) { fome = 0; },                                 // ganchos: suas regras, rodando junto com o molde
+  atualizar(j, dt, m) { if (Math.floor(j.pontos / 300) > fome) { fome++; j.vidas++; j.aviso('Barriga cheia: +1 vida', null, null, { cor: '#ffe45e' }); } },
+  desenhar(j, c, m) { if (m.heroi.vx > 200) j.texto(c, '💨', m.heroi.x - 14, m.heroi.y + 44, { tamanho: 16, contorno: false }); }
+});
+</script></body></html>
+```
+Onde vai uma figura, use um nome do kit, um emoji ou `{ figura, cor }`. Emojis ficam ótimos para personagens do tema pedido. Opções comuns: titulo, instrucoes, cor, musica, vidas, dificuldade ('facil', 'normal', 'dificil'), fundo, e os ganchos `criar(j)`, `atualizar(j, dt, m)`, `desenhar(j, c, m)`. `m` é o mundo do molde.
+
+| molde | o que é | opções próprias | m |
+|---|---|---|---|
+| 'plataforma' | correr e pular em fases, mola, inimigos, chefe final | heroi, inimigos (voa, vida, pontos), item, chefe (ou false), chegada, fases, fundo e piso (listas, um por fase), puloDuplo, mapas, final | heroi, plataformas, itens, inimigos |
+| 'corredor' | corrida infinita: toque pula, deslizar abaixa, poderes | heroi, obstaculos, voador, item, fundo e piso (listas) | heroi, obstaculos, itens |
+| 'voo' | um toque sobe, passar pelos vãos | heroi, obstaculo ({ cor } ou figura), item, piso | heroi, obstaculos |
+| 'nave' | tiro com ondas, poderes, chefe a cada 4 ondas | heroi, inimigos (vida), chefe, meteoro, fases (sem isso é infinito), corTiro | heroi, inimigos |
+| 'cobra' | cobrinha | heroi ({ cor }), item (lista), atravessa: true, cor1 e cor2 do chão | corpo |
+| 'blocos' | raquete e bola, 6 desenhos de fase, poderes | cores, cor, fases | raquete, bolas, blocos |
+| 'combina' | juntar 3 deslizando, peças especiais, metas | pecas (5 a 7 figuras bem diferentes), fases | grade |
+| 'memoria' | pares com tempo | cartas (12 figuras), fases, cor | cartas |
+| 'quiz' | perguntas com tempo, ajudas e explicação | perguntas: [{ pergunta, opcoes: [4 textos], certa: 0, explicacao }], quantidade, tempo | pergunta |
+| 'aventura' | visto de cima, salas, espada, chave e chefe | heroi, inimigos, chefe, obstaculo, salas, falas (lista de textos da história), cor1, cor2, corParede | heroi, sala |
+| 'defesa' | torres contra ondas | torres: [{ figura, nome, custo, dano, rec, alc, cor, gelo, area }], inimigos (rapido, forte), chefe, base, ouro, fases | torres, inimigos |
+| 'velha' e 'lig4' | contra um computador que pensa | heroi, rival, vitorias | grade |
+| 'juntar' | estilo 2048 | figuras (lista em ordem, no lugar dos números), alvo, continua | pecas |
+| 'palavras' | descobrir a palavra pela dica | palavras: [{ palavra, dica }] (20 ou mais) | atual |
+| 'corrida' | trânsito visto de cima, turbo | heroi, inimigos, item, beira (figuras ao lado da pista), corPista, fases | heroi, carros |
+| 'toque' | acertar alvos que aparecem | alvos (pontos, rapido), proibido, tempo | alvos |
+
+`mapas` (só em 'plataforma') desenha suas próprias fases, uma por texto, com quadrados de 40 px: `#` chão, `=` plataforma fina, `o` item, `E` inimigo, `V` inimigo voador, `^` espinho, `M` mola, `H` herói, `F` chegada. O herói pula até 3 quadrados de altura e 4 de distância. Sem `mapas`, as fases são criadas sozinhas, sempre possíveis de vencer.
+
+Faça mais do que trocar figuras: escreva textos com personalidade e use os ganchos para ao menos uma regra que combine com o tema. Se o pedido mistura gêneros ou não existe na tabela, faça do zero com o motor abaixo.
+
+## Mudar um jogo que já existe
+Leia o arquivo inteiro antes. Mude só o necessário para o que foi pedido e mantenha todo o resto igual: nome, personagens, fases e regras que a pessoa já aprovou. Nunca troque o jogo por outro. "Está difícil" ou "está lento" se resolve com números (dificuldade, vidas, velocidade), não reescrevendo. Se um comando falha, ache a causa no código antes de mexer.
+
+## O motor para jogos do zero: jogo-kit.js
+O aplicativo também coloca `jogo-kit.js`, `jogo3d-kit.js` e `three.min.js` na pasta. Não copie, não altere e não estranhe se eles ainda não estiverem lá. O kit já cuida de: tela inicial, pausa, fim de jogo, recorde salvo, vidas, pontos, botões de toque, teclado, tela cheia em qualquer celular, sons, música, partículas, tremor e fundos animados. Escreva só as regras e o conteúdo.
 
 ```html
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Pulo Certo</title></head><body>
@@ -58,7 +104,7 @@ Jogo.iniciar({
 
 ### Referência
 - `Jogo.iniciar({ titulo, instrucoes, largura: 360, altura: 640 (use 640x360 para jogo deitado), fundo, musica, controles, botaoA: '▲', botaoB: '●', vidas (0 = sem vidas), cor: '#cor dos botões', mostrarPontos, rotuloPontos, hud: j => 'texto extra no topo', criar(j), atualizar(j, dt), desenhar(j, c), desenharFixo(j, c) })`. `criar` roda a cada partida: zere tudo nele. `dt` é em segundos. O tamanho real da tela é `j.largura` x `j.altura`: use sempre esses valores, nunca números fixos, para posicionar.
-- fundo: 'ceu', 'noite', 'espaco', 'deserto', 'caverna', 'mar', 'cidade', 'neve' ou '#cor'. musica: 'aventura', 'tenso', 'calmo', 'espaco', 'alegre' ou null.
+- fundo: 'ceu', 'noite', 'espaco', 'deserto', 'caverna', 'mar', 'cidade', 'neve', '#cor' ou ['#cima', '#baixo'] (bom para tabuleiro e quiz). musica: 'aventura', 'tenso', 'calmo', 'espaco', 'alegre' ou null.
 - controles: 'plataforma' (lados + pular), 'lados', 'setas', 'joystick' (use botaoA para atirar) ou 'toque' (tocar, arrastar, deslizar).
 - `j.entrada`: x e y (-1 a 1), a, b (segurado), apertouA, apertouB (só no instante), px, py (dedo), toque (segurado), tocou, soltou (só no instante), deslizou ('esq', 'dir', 'cima', 'baixo').
 - Mundo: `j.mover(e, dt, plataformas, gravidade)` (ajusta x, y, vx, vy, noChao, parede; plataforma com `fina: true` deixa subir por baixo), `j.colide(a, b, folga)`, `j.distancia(a, b)`, `j.seguir(e, { adiante, min, max, vertical })`, `j.cam`. Objetos usam x, y, w, h (canto de cima à esquerda).
@@ -105,5 +151,7 @@ Jogo3D.iniciar({
 5. Controles perdoam: colisão com folga a favor do jogador, objetos tocáveis com 44 px ou mais.
 6. Jogos de tabuleiro, cartas, quebra-cabeça e quiz: valide as jogadas, detecte fim e empate, embaralhe direito e, no quiz, use 15 ou mais perguntas corretas com explicação. Contra o computador, faça um adversário que pense (minimax ou regras boas) e níveis de dificuldade.
 7. Personagens e nomes originais, sem copiar jogos famosos.
+
+Num jogo do zero com regras incomuns, defina `Jogo.bot = (j, i) => { ... }` depois de iniciar, mexendo em `j.entrada` como um jogador faria (`tocou`, `px`, `py`, `deslizou`): o teste automático joga com ele.
 
 Antes de terminar: releia o código procurando variável não criada, lista que cresce sem parar, divisão por zero e algo que não é zerado em `criar`. Responda em duas ou três frases: o que é o jogo, como se joga e uma ideia de próximo passo. Não mostre o código na resposta.

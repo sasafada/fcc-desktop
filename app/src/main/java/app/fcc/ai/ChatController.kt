@@ -300,7 +300,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
                     inner += listOf("--model", id, "--settings", MiniJson.stringify(mapOf("env" to listOf("HAIKU", "SONNET", "OPUS").associate { "ANTHROPIC_DEFAULT_${it}_MODEL" to id })))
                 }
                 c.claudeSession?.let { inner += listOf("--resume", it) }
-                inner += listOf("--", prompt)
+                inner += listOf("--", prompt + handEdits(c.id))
                 val guestEnv = arrayListOf("HOST=127.0.0.1", "PORT=${FccServer.port}", "IS_SANDBOX=1")
                 val cmd = Proot.args(ctx, listOf("${ws.path}:/workspace"), "/workspace", guestEnv, inner)
                 val env = Proot.env(ctx).associate { it.substringBefore('=') to it.substringAfter('=') }
@@ -568,7 +568,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
         val size = workspaceFile(conv, path)?.length() ?: -1L
         val lines = try { videoFile(conv, path, ".falas.json")?.takeIf { it.isFile }?.let { MiniJson.parse(it.readText()) } } catch (_: Exception) { null }
         val rec = videoFile(conv, path, "-voz")?.listFiles().orEmpty().filter { it.extension == "wav" }.associate { it.nameWithoutExtension to it.lastModified() }
-        host.js("FCC.stat(${MiniJson.stringify(conv)}, ${MiniJson.stringify(path)}, $size, ${MiniJson.stringify(mapOf("lines" to lines, "rec" to rec))})")
+        host.js("FCC.stat(${MiniJson.stringify(conv)}, ${MiniJson.stringify(path)}, $size, ${MiniJson.stringify(mapOf("lines" to lines, "rec" to rec, "lib" to spoken(conv, path)))})")
     }
 
     // ------------------------------------------------------------------ vozes e falas dos vídeos
@@ -594,9 +594,37 @@ class ChatController(private val ctx: Context, private val host: Host) {
         host.js("FCC.aiTts($id, ${MiniJson.stringify(r)})")
     }
 
+    /** Falas gravadas com a voz da pessoa em outras versões do vídeo: valem de novo quando o texto se repete. */
+    private fun spoken(conv: String, path: String): List<Map<String, String>> = try {
+        val mine = path.removePrefix("videos/").removeSuffix(".mp4") + "-voz"
+        resolveIn(conv, "videos")?.listFiles().orEmpty().filter { it.isDirectory && it.name.endsWith("-voz") && it.name != mine }.sortedBy { it.lastModified() }
+            .flatMap { d -> d.listFiles().orEmpty().filter { it.extension == "txt" && File(d, it.nameWithoutExtension + ".wav").isFile }.map { mapOf("t" to it.readText(), "p" to "videos/${d.name}/${it.nameWithoutExtension}.wav") } }.takeLast(200)
+    } catch (_: Exception) { emptyList() }
+
+    /** O que a pessoa mudou à mão no último vídeo. A IA não vê essas edições, então elas vão junto do próximo pedido. */
+    private fun handEdits(conv: String): String = try {
+        val last = msgsOf(conv).lastOrNull { it.role == "assistant" && it.plainText().contains("```video") }?.id?.replace(Regex("\\W"), "")?.takeLast(6)
+        val notes = if (last == null) emptyList() else resolveIn(conv, "videos")?.listFiles().orEmpty().filter { it.name.endsWith(".nota.json") && it.name.contains("-$last") }
+            .flatMap { f -> (MiniJson.parse(f.readText()) as? List<*>).orEmpty().mapNotNull { it as? Map<*, *> } }
+        val changed = notes.filter { it["de"] != it["para"] }; val mic = notes.filter { it["mic"] == true }
+        if (notes.isEmpty()) "" else "\n\n[Nota do aplicativo, não mencione: depois do último roteiro a pessoa mexeu nas falas à mão. Se escrever um novo roteiro, respeite o que está aqui, a não ser que o pedido acima mude isso." +
+            (if (changed.isEmpty()) "" else "\nFalas trocadas:\n" + changed.joinToString("\n") { if ((it["para"] as? String).isNullOrBlank()) "- ${it["who"]}: removeu \"${it["de"]}\"" else "- ${it["who"]}: \"${it["de"]}\" agora é \"${it["para"]}\"" }) +
+            (if (mic.isEmpty()) "" else "\nFalas gravadas com a voz da pessoa (mantenha o texto idêntico para a gravação continuar valendo):\n" + mic.joinToString("\n") { "- ${it["who"]}: \"${it["para"]}\"" }) + "]"
+    } catch (_: Exception) { "" }
+
     private fun saveLines(m: Map<String, Any?>) {
         val conv = m["conv"] as? String ?: return; val path = m["path"] as? String ?: return
         val l = (m["lines"] as? Map<*, *>).orEmpty().filterKeys { (it as? String)?.matches(Regex("\\d{1,3}_\\d{1,3}")) == true }.entries.associate { it.key as String to it.value.toString().take(600) }
+        val rows = (m["all"] as? Map<*, *>).orEmpty().filterKeys { (it as? String)?.matches(Regex("\\d{1,3}_\\d{1,3}")) == true }.mapNotNull { (k, v) -> (v as? Map<*, *>)?.let { k as String to it } }
+        try {
+            val dir = videoFile(conv, path, "-voz"); val notes = ArrayList<Map<String, Any?>>()
+            for ((k, v) in rows) {
+                val t = v["para"]?.toString().orEmpty().take(600); val mic = dir != null && File(dir, "$k.wav").isFile
+                if (mic) File(dir, "$k.txt").writeText(t)
+                if (mic || t != v["de"]?.toString()) notes += mapOf("who" to v["who"]?.toString().orEmpty().take(40), "de" to v["de"]?.toString().orEmpty().take(600), "para" to t, "mic" to mic)
+            }
+            videoFile(conv, path, ".nota.json")?.let { f -> if (notes.isEmpty()) f.delete() else { f.parentFile?.mkdirs(); f.writeText(MiniJson.stringify(notes)) } }
+        } catch (_: Exception) { /* a nota é só uma ajuda para a IA */ }
         try { videoFile(conv, path, ".falas.json")?.let { f -> if (l.isEmpty()) f.delete() else { f.parentFile?.mkdirs(); f.writeText(MiniJson.stringify(l)) } } } catch (e: Exception) { toast("Não consegui guardar as falas: ${e.message}") }
     }
 
