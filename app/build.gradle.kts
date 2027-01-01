@@ -55,4 +55,5 @@ dependencies {
     implementation("androidx.webkit:webkit:1.11.0")
     implementation("com.github.termux.termux-app:terminal-view:v0.118.0")
     implementation("org.apache.commons:commons-compress:1.26.2")
+    implementation("com.android.tools.build:apksig:8.5.2")   // assina os APKs que o app cria
 }

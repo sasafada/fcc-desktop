@@ -30,6 +30,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
         fun exportVideo(file: File, share: Boolean)
         fun openObra(conv: String, path: String, title: String)
         fun testObra(conv: String, path: String)
+        fun installApk(file: File)
     }
 
     private class Turn(val runner: ClaudeRunner?, val msg: Message, val builder: MessageBuilder) { @Volatile var stopRequested = false }
@@ -120,7 +121,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
             "openConv" -> (m["id"] as? String)?.let { openConv(it) }
             "renameConv" -> { val c = store.find(m["id"] as? String ?: ""); val n = (m["name"] as? String)?.trim().orEmpty(); if (c != null && n.isNotEmpty()) { c.name = n.take(80); store.save(); pushState() } }
             "deleteConv" -> (m["id"] as? String)?.let { deleteConv(it) }
-            "kind" -> { val k = if (m["kind"] == "chat") "chat" else "code"; store.active().kind = k; store.save(); prefs.edit().putString("kind", k).apply(); pushState() }
+            "kind" -> { val k = (m["kind"] as? String)?.takeIf { it == "chat" || it == "game" } ?: "code"; store.active().kind = k; store.save(); prefs.edit().putString("kind", k).apply(); pushState() }
             "stat" -> videoStat(m["conv"] as? String ?: "", m["path"] as? String ?: "")
             "videoPart" -> filePool.execute { videoPart(m) }
             "videoExport" -> {
@@ -130,6 +131,15 @@ class ChatController(private val ctx: Context, private val host: Host) {
             "appOpen" -> openObra(m["conv"] as? String ?: "", m["path"] as? String ?: "")
             "appTest" -> host.testObra(m["conv"] as? String ?: "", m["path"] as? String ?: "")
             "appShare" -> shareObra(m["conv"] as? String ?: "", m["path"] as? String ?: "")
+            "games" -> filePool.execute { pushGames() }
+            "apkInfo" -> filePool.execute { apkInfo(m) }
+            "apkMake" -> modelPool.execute { apkMake(m) }
+            "apkInstall" -> lastApk?.takeIf { it.isFile }?.let { host.installApk(it) } ?: toast("Crie o APK de novo.")
+            "apkShare" -> lastApk?.takeIf { it.isFile }?.let { host.exportVideo(it, true) } ?: toast("Crie o APK de novo.")
+            "ghInfo" -> filePool.execute { ghInfo(m) }
+            "ghToken" -> modelPool.execute { ghToken((m["token"] as? String).orEmpty().trim()) }
+            "ghOut" -> { prefs.edit().remove("gh_token").remove("gh_user").apply(); pushState() }
+            "ghSend" -> modelPool.execute { ghSend(m) }
             "skills" -> filePool.execute { pushSkills() }
             "skillToggle" -> filePool.execute { Skills.toggle(ctx, m["name"] as? String ?: "", m["on"] == true); pushSkills() }
             "skillDelete" -> filePool.execute { Skills.delete(ctx, m["name"] as? String ?: ""); pushSkills() }
@@ -183,7 +193,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
 
     // ------------------------------------------------------------------ conversas
     /** No Chat não há projeto: não precisa escolher pasta. */
-    private fun configured(c: Conversation) = c.kind == "chat" || c.treeUri != null || c.internal
+    private fun configured(c: Conversation) = c.kind != "code" || c.treeUri != null || c.internal
 
     private fun msgsOf(id: String): MutableList<Message> = cache.getOrPut(id) { chats.load(id) }
 
@@ -258,7 +268,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
                     note(c.id, am, "", "")
                 }
                 // 1b) o provedor do modelo padrão está configurado? (evita 10 tentativas silenciosas)
-                val chosen = prefs.getString("model_${c.kind}", "").orEmpty()
+                val chosen = prefs.getString(if (c.kind == "chat") "model_chat" else "model_code", "").orEmpty()
                 val pc = ProviderCheck.check(FccServer.port, chosen)
                 if (chosen.isEmpty() && pc.model.isNotEmpty()) model = pc.model
                 if (!pc.ready) {
@@ -286,14 +296,14 @@ class ChatController(private val ctx: Context, private val host: Host) {
                     // sem isto o Claude Code repetiria a 1ª instrução da conversa mesmo depois de alternar Chat/Code
                     "--system-prompt-snapshot", "off", "--effort", level)
                 val past = msgsOf(c.id).flatMap { x -> x.blocks.filter { it.kind == "app" } }
-                val guide = Prompts.guides(prompt, chat, msgsOf(c.id).any { it.role == "assistant" && it.plainText().contains("```video") },
+                val guide = Prompts.guides(prompt, chat, c.kind == "game", msgsOf(c.id).any { it.role == "assistant" && it.plainText().contains("```video") },
                     past.any { it.label == "jogo" }, past.any { it.label == "site" }).joinToString("") { Skills.guide(ctx, it) }
                 Skills.sync(ctx)
                 // Chat: instrução curta e poucas ferramentas = resposta mais rápida e nada é alterado nos arquivos
                 inner += Skills.pluginArgs(ctx)
                 inner += if (chat) listOf("--permission-mode", "default", "--tools", "Read,WebSearch,WebFetch,Skill", "--strict-mcp-config",
                     "--allowedTools", "WebSearch,WebFetch,Skill", "--system-prompt", Prompts.chat(level) + guide)
-                else listOf("--permission-mode", mode, "--allowedTools", "Skill", "--append-system-prompt", Prompts.code(level) + guide)
+                else listOf("--permission-mode", mode, "--allowedTools", "Skill", "--append-system-prompt", Prompts.code(level) + (if (c.kind == "game") Prompts.GAME else "") + guide)
                 // modelo próprio do Chat ou do Code: vai em cada pedido, sem mudar a configuração geral do FCC
                 if (chosen.isNotEmpty()) {
                     val id = "anthropic/$chosen"
@@ -560,6 +570,97 @@ class ChatController(private val ctx: Context, private val host: Host) {
         }
     }
 
+    // ------------------------------------------------------------------ jogos, APK e GitHub
+    @Volatile private var lastApk: File? = null
+    private val projFile = File(ctx.filesDir, "projetos.json")
+
+    /** O que o app lembra de cada criação: pacote e versão do APK, ícone, repositório. */
+    @Suppress("UNCHECKED_CAST")
+    private fun projs(): MutableMap<String, Any?> = try { (MiniJson.parse(projFile.readText()) as? Map<String, Any?>).orEmpty().toMutableMap() } catch (_: Exception) { HashMap() }
+    @Suppress("UNCHECKED_CAST")
+    private fun proj(conv: String, path: String): Map<String, Any?> = synchronized(projFile) { projs()["$conv|$path"] as? Map<String, Any?> }.orEmpty()
+    private fun remember(conv: String, path: String, v: Map<String, Any?>) = synchronized(projFile) {
+        val all = projs(); all["$conv|$path"] = proj(conv, path) + v
+        val t = File(projFile.path + ".tmp"); t.writeText(MiniJson.stringify(all)); t.renameTo(projFile); Unit
+    }
+
+    private fun say(fn: String, v: Map<String, Any?>) = host.js("FCC.$fn(${MiniJson.stringify(v)})")
+    private fun Map<String, Any?>.s(k: String) = this[k] as? String ?: ""
+
+    /** Todos os jogos já criados, de qualquer conversa, do mais novo para o mais antigo. */
+    private fun pushGames() {
+        val seen = HashSet<String>(); val out = ArrayList<Map<String, Any?>>()
+        val read = java.util.concurrent.FutureTask { store.items.map { c -> c.id to msgsOf(c.id).toList() } }   // as mensagens só são lidas na linha principal
+        ui.post(read); val convs = read.get()
+        for ((id, list) in convs) for (m in list.asReversed()) for (b in synchronized(m) { m.blocks.toList() }) if (b.kind == "app" && b.label == "jogo" && seen.add("$id|${b.detail}")) {
+            val f = workspaceFile(id, b.detail) ?: continue
+            out += mapOf("conv" to id, "path" to b.detail, "name" to b.name, "ts" to f.lastModified(), "emoji" to (proj(id, b.detail).s("emoji").ifEmpty { Apk.emoji(f.readText().take(200_000)) }))
+        }
+        host.js("FCC.games(${MiniJson.stringify(out.sortedByDescending { it["ts"] as Long }.take(60))})")
+    }
+
+    private fun apkInfo(m: Map<String, Any?>) {
+        val conv = m.s("conv"); val path = m.s("path"); val f = workspaceFile(conv, path); if (f == null) { toast("Não encontrei o arquivo."); return }
+        val o = try { Obras.open(ctx, Workspace.dir(ctx, conv), f) } catch (_: Exception) { null }
+        if (o == null) { toast("Este projeto precisa ser compilado antes. Peça à IA uma versão em HTML puro."); return }
+        val p = proj(conv, path); val html = f.readText().take(400_000)
+        say("apkInfo", mapOf("conv" to conv, "path" to path, "game" to o.game, "name" to p.s("name").ifEmpty { o.title.split(" | ", " - ").first().trim().take(30) },
+            "emoji" to p.s("emoji").ifEmpty { Apk.emoji(html) }, "color" to p.s("color"), "code" to p["code"], "landscape" to Apk.landscape(html)))
+    }
+
+    private fun apkMake(m: Map<String, Any?>) {
+        val conv = m.s("conv"); val path = m.s("path")
+        val r: Map<String, Any?> = try {
+            val f = workspaceFile(conv, path) ?: throw java.io.IOException("arquivo não encontrado")
+            val o = Obras.open(ctx, Workspace.dir(ctx, conv), f) ?: throw java.io.IOException("o projeto precisa ser compilado antes")
+            val dir = f.parentFile!!; val name = m.s("name").replace(Regex("\\s+"), " ").trim().take(30).ifEmpty { "Meu jogo" }; val p = proj(conv, path)
+            val pkg = p.s("pkg").ifEmpty { Apk.packageOf(name, "$conv|$path") }; val code = ((p["code"] as? Number)?.toInt() ?: 0) + 1
+            val b64 = { k: String -> java.util.Base64.getDecoder().decode(m.s(k).substringAfter(',')) }
+            val pages = dir.listFiles().orEmpty().filter { it.isFile && it.extension.lowercase() in setOf("html", "htm", "js", "css") }.joinToString("\n") { it.readText().take(1_000_000) }
+            val files = Apk.files(dir, pages).toList(); if (files.sumOf { it.second.length() } > 300_000_000) throw java.io.IOException("o projeto passa de 300 MB")
+            val out = File(File(ctx.cacheDir, "obras").apply { deleteRecursively(); mkdirs() }, Skills.slug(name).ifEmpty { "app" } + ".apk")
+            val icon = if (m.s("legacy").isEmpty()) null else Apk.Icon(b64("legacy"), b64("back"), b64("front"))
+            val side = when (m.s("side")) { "deitada" -> 6; "livre" -> -1; else -> 1 }
+            ctx.assets.open("apk/molde.apk").use { Apk.build(it, files.asSequence(), Apk.Info(pkg, name, code, side, o.game, f.name, icon), ctx.filesDir, out) }
+            remember(conv, path, mapOf("pkg" to pkg, "code" to code, "name" to name, "emoji" to m.s("emoji"), "color" to m.s("color"))); lastApk = out
+            mapOf("name" to name, "size" to out.length(), "version" to "1.$code")
+        } catch (e: Throwable) { android.util.Log.w("fcc", "apk", e); mapOf("error" to "Não consegui criar o APK: ${e.message ?: e.javaClass.simpleName}") }
+        say("apkDone", r)
+    }
+
+    /** Pasta do projeto: a da página, ou a conversa inteira quando [path] é vazio. */
+    private fun projDir(conv: String, path: String): File? = if (path.isEmpty()) Workspace.dir(ctx, conv) else workspaceFile(conv, path)?.also { try { Obras.open(ctx, Workspace.dir(ctx, conv), it) } catch (_: Exception) {} }?.parentFile
+
+    private fun ghInfo(m: Map<String, Any?>) {
+        val conv = m.s("conv"); val path = m.s("path"); val p = proj(conv, path)
+        say("ghInfo", mapOf("conv" to conv, "path" to path, "link" to (m["link"] == true), "user" to prefs.getString("gh_user", ""), "repo" to p.s("repo"), "page" to p.s("page"), "private" to (p["private"] != false),
+            "name" to GitHub.repoName(m.s("name").ifEmpty { store.find(conv)?.name.orEmpty() }), "html" to (path.isNotEmpty() || File(Workspace.dir(ctx, conv), "index.html").isFile)))
+    }
+
+    private fun ghToken(t: String) {
+        val err = try { if (t.length < 20) "Essa chave parece incompleta. Copie de novo." else { val u = GitHub(t).user(); prefs.edit().putString("gh_token", t).putString("gh_user", u).apply(); pushState(); null } }
+            catch (e: GitHub.Falha) { if (e.code == 401) "O GitHub não aceitou essa chave. Copie de novo." else e.message } catch (e: Exception) { "Não consegui conectar: ${e.message}" }
+        say("ghConnected", mapOf("error" to err, "user" to prefs.getString("gh_user", "")))
+    }
+
+    private fun ghSend(m: Map<String, Any?>) {
+        val conv = m.s("conv"); val path = m.s("path"); val user = prefs.getString("gh_user", "").orEmpty()
+        val r: Map<String, Any?> = try {
+            val dir = projDir(conv, path) ?: throw GitHub.Falha("Não encontrei o projeto.")
+            val files = GitHub.collect(dir); val risk = if (m["force"] == true) emptyList() else GitHub.secrets(files)
+            if (risk.isNotEmpty()) mapOf("risk" to risk.take(5)) else {
+                val p = proj(conv, path); val name = GitHub.repoName(m.s("name")); val known = p.s("repo") == "$user/$name"; val publish = m["publish"] == true
+                val before = if (known) (p["files"] as? List<*>).orEmpty().mapNotNull { it as? String } else emptyList()
+                val res = GitHub(prefs.getString("gh_token", "").orEmpty()).send(user, name, known, m["private"] == true && !publish, files, before, m.s("message").ifBlank { "Atualização pelo Sasa AI" }.take(200), publish) { say("ghStep", mapOf("text" to it)) }
+                val page = res.page?.let { u -> val n = path.substringAfterLast('/'); if (n.isEmpty() || n == "index.html") u else u.trimEnd('/') + "/" + android.net.Uri.encode(n) }
+                remember(conv, path, mapOf("repo" to res.repo, "files" to res.files, "private" to res.private) + (if (page != null) mapOf("page" to page) else emptyMap()))
+                mapOf("repo" to res.repo, "url" to res.url, "page" to page, "sent" to res.sent, "pageError" to res.pageError)
+            }
+        } catch (e: GitHub.Falha) { if (e.code == 401) { prefs.edit().remove("gh_token").remove("gh_user").apply(); pushState() }; mapOf("error" to e.message, "login" to (e.code == 401)) }
+        catch (e: Exception) { mapOf("error" to "Não consegui enviar: ${e.message}") }
+        say("ghDone", r)
+    }
+
     // ------------------------------------------------------------------ vídeos
     /** Arquivo da pasta da conversa pedido pela interface em /ws/{conversa}/{caminho} (vídeo pronto, foto para a cena). */
     fun workspaceFile(convId: String, rel: String): File? = try { resolveIn(convId, rel)?.takeIf { it.isFile } } catch (_: Exception) { null }
@@ -753,7 +854,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
             "convs" to convs,
             "server" to mapOf("state" to FccServer.state.name, "port" to FccServer.port, "msg" to FccServer.lastError.take(160)),
             "gen" to mapOf("running" to turns.containsKey(c.id), "convId" to if (turns.containsKey(c.id)) c.id else ""),
-            "notices" to notices,
+            "notices" to notices, "github" to prefs.getString("gh_user", "").orEmpty(),
             "model" to model, "botpos" to prefs.getString("botpos", "{}"),
             "picked" to mapOf("chat" to prefs.getString("model_chat", "").orEmpty(), "code" to prefs.getString("model_code", "").orEmpty()),
             "settings" to mapOf("level" to (prefs.getString("level", "high") ?: "high"), "mode" to (prefs.getString("mode", "auto") ?: "auto"), "theme" to (prefs.getString("theme", "auto") ?: "auto")),

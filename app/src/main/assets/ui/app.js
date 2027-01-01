@@ -192,7 +192,7 @@
   /* ---------- Modelo e esforço ---------- */
   const LEVELS = [['low', 'Rápido', 'Responde logo. Bom para perguntas simples.'], ['high', 'Caprichado', 'Pensa antes, revisa e entrega completo.'], ['max', 'Máximo', 'Compara caminhos e se corrige. Demora e gasta mais.']];
   const shortName = id => String(id || '').split('/').pop().replace(/:.*$/, '').replace(/^(nvidia|meta|openai|google)[-_.]/i, '');
-  const picked = k => ((S.picked || {})[k] || S.model || '');
+  const picked = k => ((S.picked || {})[k === 'chat' ? 'chat' : 'code'] || S.model || '');
   const modelName = k => shortName(picked(k || kindOf()));
   function levelNodes(box) {
     const cur = (S.settings || {}).level || 'high'; box.textContent = '';
@@ -210,7 +210,7 @@
   function renderStart() {
     const box = $('#start'); if (!box) return; if (!cat && !catBusy && !startAsked && S.server.state === 'READY') { startAsked = true; askModels(false); }
     const P = (cat && cat.providers) || [], step = !P.length ? 0 : !P.some(p => p.ready) ? 1 : provOk(picked(kindOf())) ? 0 : 2, as = step + '|' + kindOf();
-    box.hidden = !step; $('#sugg-home').hidden = !!step; if (as === startAs) return; startAs = as; box.textContent = ''; if (!step) return;
+    box.hidden = !step; $('#sugg-home').hidden = !!step || kindOf() === 'game'; if (as === startAs) return; startAs = as; box.textContent = ''; if (!step) return;
     [['Conecte uma IA', 'Crie uma chave grátis no site e cole aqui'], ['Escolha o modelo', 'Os mais capazes aparecem primeiro'], ['Peça o que quiser', 'Um site, um jogo, um vídeo']].forEach(([t, d], i) => {
       const n = i + 1, r = el('div', 'passo' + (n === step ? ' on' : n < step ? ' ok' : ''), '<i>' + (n < step ? ic('check') : n) + '</i><span class="rt"><b>' + t + '</b><small>' + d + '</small></span>'); box.appendChild(r); if (n !== step) return;
       const b = el('div', 'btns'), add = (x, k, fn) => { const q = el('button', 'btn ' + k, esc(x)); q.type = 'button'; q.addEventListener('click', fn); b.appendChild(q); };
@@ -218,9 +218,9 @@
     });
   }
   function modelSheet(kind) {
-    sheetKind = kind || kindOf(); let all = false;
+    sheetKind = (kind || kindOf()) === 'chat' ? 'chat' : 'code'; let all = false;
     const box = el('div', 'brain'), seg = el('div', 'seg'), find = el('label', 'find', ic('search', 'dim') + '<input type="search" placeholder="Buscar modelo" autocomplete="off">'), list = el('div', 'mlist'), q = $('input', find);
-    const tabs = () => { seg.textContent = ''; [['chat', 'Chat'], ['code', 'Code']].forEach(([id, t]) => { const b = el('button', id === sheetKind ? 'on' : '', t); b.type = 'button'; b.addEventListener('click', () => { sheetKind = id; tabs(); draw(); }); seg.appendChild(b); }); };
+    const tabs = () => { seg.textContent = ''; [['chat', 'Chat'], ['code', 'Code e Jogos']].forEach(([id, t]) => { const b = el('button', id === sheetKind ? 'on' : '', t); b.type = 'button'; b.addEventListener('click', () => { sheetKind = id; tabs(); draw(); }); seg.appendChild(b); }); };
     const head = t => list.appendChild(el('h4', '', esc(t)));
     const item = m => { const on = picked(sheetKind) === m.id, b = el('button', 'row' + (on ? ' on' : ''), '<span class="rt"><b>' + esc(m.name) + '</b><small>' + esc(m.provider) + '</small></span>' + (on ? ic('check', 'acc') : '')); b.type = 'button'; b.addEventListener('click', () => { const other = sheetKind === 'chat' ? 'code' : 'chat', both = cat && !provOk(picked(other)); [sheetKind].concat(both ? other : []).forEach(k => { S.picked = Object.assign({}, S.picked, { [k]: m.id }); N.post({ a: 'pickModel', kind: k, id: m.id }); }); closeSheet(); renderChrome(); toast((both ? 'O app' : sheetKind === 'chat' ? 'Chat' : 'Code') + ' agora usa ' + shortName(m.id)); }); list.appendChild(b); };
     function draw() {
@@ -251,21 +251,21 @@
   }
 
   /* ---------- Chat | Code ---------- */
-  const kindOf = () => (S.conv.kind === 'chat' ? 'chat' : 'code');
+  const kindOf = () => (S.conv.kind === 'chat' || S.conv.kind === 'game' ? S.conv.kind : 'code');
   let kindShown = '';
   function renderKind() {
     const k = kindOf();
     $$('#kind button').forEach(b => { b.classList.toggle('on', b.dataset.kind === k); b.setAttribute('aria-pressed', b.dataset.kind === k); });
     if (k === kindShown) return; kindShown = k;
-    document.body.classList.toggle('k-chat', k === 'chat');
-    $('#input').placeholder = k === 'chat' ? 'Pergunte qualquer coisa' : 'Peça algo para o seu projeto';
-    $('#ask').textContent = k === 'chat' ? 'Como posso ajudar?' : 'O que vamos criar?';
-    buildSugg($('#sugg-home')); renderStart();
+    document.body.classList.toggle('k-chat', k === 'chat'); document.body.classList.toggle('k-game', k === 'game');
+    $('#input').placeholder = k === 'chat' ? 'Pergunte qualquer coisa' : k === 'game' ? 'Descreva o jogo ou a mudança' : 'Peça algo para o seu projeto';
+    $('#ask').textContent = k === 'chat' ? 'Como posso ajudar?' : k === 'game' ? 'Que jogo vamos criar?' : 'O que vamos criar?';
+    buildSugg($('#sugg-home')); startAs = ''; renderStart(); if (k === 'game') Studio.load(); Studio.renderHome();
   }
   $$('#kind button').forEach(b => b.addEventListener('click', () => {
     if (b.dataset.kind === kindOf()) return;
     S.conv = Object.assign({}, S.conv, { kind: b.dataset.kind }); N.post({ a: 'kind', kind: b.dataset.kind }); renderChatHeader();
-    if (msgs.length) toast(kindOf() === 'chat' ? 'Chat: só conversa, sem mexer nos arquivos' : 'Code: a IA cria e edita arquivos');
+    if (msgs.length) toast(kindOf() === 'chat' ? 'Chat: só conversa, sem mexer nos arquivos' : kindOf() === 'game' ? 'Jogos: tudo aqui vira jogo' : 'Code: a IA cria e edita arquivos');
     else if (S.mascot) home.set('happy', 1100).act('nod');
   }));
 
@@ -288,7 +288,7 @@
     openSheet({ title, node: box, focus: '#mk-t', actions: [{ label: title, kind: 'primary', icon, keep: true, onClick: () => {
       const t = $('#mk-t').value.trim(); if (!t) { toast('Conte sua ideia primeiro.'); $('#mk-t').focus(); return; }
       if (S.gen.running) { toast('Aguarde a resposta terminar.'); return; }
-      closeSheet(); toCode(); send(build(t, get));
+      closeSheet(); toBuild(icon === 'game'); send(build(t, get));
     } }] });
   }
   const fieldIdea = (label, ph) => '<label class="fl" for="mk-t">' + label + '</label><textarea id="mk-t" class="field" rows="4" placeholder="' + ph + '"></textarea>', segBox = (label, k, wrap) => '<label class="fl">' + label + '</label><div class="seg' + (wrap ? ' wrap' : '') + '" data-s="' + k + '"></div>';
@@ -300,22 +300,23 @@
     makeSheet('Criar site', 'globe', fieldIdea('Para quem é o site?', 'Ex.: minha barbearia no centro, com preços, fotos e botão de agendar. Quanto mais detalhes, melhor') + segBox('Tipo', 'k', true) + segBox('Clima', 'c', true),
       { k: [['Apresentação', 'de apresentação'], ['Loja ou cardápio', 'com itens, sacola e pedido pelo WhatsApp'], ['Portfólio', 'de portfólio'], ['Evento ou convite', 'de evento, com contagem regressiva e confirmação']], c: [['Você escolhe', ''], ['Escuro', ' O visual deve ser escuro e marcante.'], ['Claro', ' O visual deve ser claro e leve.'], ['Colorido', ' O visual deve ser colorido e divertido.'], ['Elegante', ' O visual deve ser elegante e sóbrio.']] }, (t, g) => 'Crie um site ' + g('k') + ': ' + t + (/[.!?]$/.test(t) ? '' : '.') + g('c'));
   }
-  /* sites e jogos precisam de arquivos: muda para o Code sozinho */
-  function toCode() { if (kindOf() === 'code') return; S.conv = Object.assign({}, S.conv, { kind: 'code' }); N.post({ a: 'kind', kind: 'code' }); renderChatHeader(); toast('Mudei para o Code, que cria arquivos'); }
+  /* jogo vai para a aba Jogos e site para o Code, sozinho */
+  function toBuild(game) { const k = kindOf(), to = game ? (k === 'code' && msgs.length ? 'code' : 'game') : 'code'; if (k === to) return; S.conv = Object.assign({}, S.conv, { kind: to }); N.post({ a: 'kind', kind: to }); renderChatHeader(); toast(to === 'game' ? 'Mudei para a aba Jogos' : 'Mudei para o Code, que cria arquivos'); }
   const BUILD_RX = /\b(cri[ae]r?|fa[cç]a|fazer|mont[ae]r?|desenvolv\w+|ger[ae]r?|program[ae]r?)\b[^.?!]{0,60}\b(sites?|jogos?|joguinhos?|games?|landing|loja (virtual|online)|p[aá]gina (web|de internet))(?![\wà-ú])/i;
 
   /* cartão do que a IA criou: abrir, compartilhar, corrigir */
+  const Studio = window.Estudio({ $, $$, el, ic, esc, N, S: () => S, openSheet, closeSheet, toast, makeSheet, fieldIdea, segBox, gameSheet, go: n => go(n), kind: () => kindOf(), size: sizeFmt, copy: t => { N.post({ a: 'copy', text: t }); toast('Link copiado'); }, home: () => !msgs.length, lastApp: () => { for (const m of [...msgs].reverse()) { const b = (m.blocks || []).filter(x => x.kind === 'app').pop(); if (b) return b; } return null; } });
   const checks = {};   /* conversa+arquivo → { run, errs } */
   function appCard(b) {
     const conv = S.conv.id, k = conv + b.detail, st = checks[k] || {}, jogo = b.label === 'jogo';
     const c = el('div', 'vcard app' + (jogo ? ' jogo' : ''), '<div class="v-head"><span class="a-ic">' + ic(jogo ? 'game' : 'globe') + '</span><span class="rt"><b>' + esc(b.name) + '</b><small>' + (st.run ? '<i class="spin"></i> Testando…' : st.errs && st.errs.length ? 'Precisa de ajuste' : st.errs ? 'Testado, sem erros encontrados' : jogo ? 'Jogo' : 'Site') + '</small></span></div>');
     if (st.errs && st.errs.length && !st.run) c.appendChild(el('div', 'v-err', esc(st.errs.slice(0, 2).join(' '))));
     const btns = el('div', 'btns'), add = (t, cls, i, fn) => { const x = el('button', 'btn ' + cls, ic(i) + t); x.type = 'button'; x.addEventListener('click', fn); btns.appendChild(x); };
-    add(jogo ? 'Jogar' : 'Abrir site', 'primary', 'play', () => N.post({ a: 'appOpen', conv, path: b.detail }));
+    add(jogo ? 'Jogar' : 'Abrir site', 'primary', 'play', () => N.post({ a: 'appOpen', conv, path: b.detail })); add('Criar APK', '', 'down2', () => Studio.apk(conv, b.detail)); add('Publicar', '', 'globe', () => Studio.publish(conv, b.detail, b.name, true));
     if (st.errs && st.errs.length && !st.run) add('Corrigir', '', 'bug', () => fixApp(b.detail, st.errs)); add('Compartilhar', '', 'share', () => { toast('Preparando o arquivo…'); N.post({ a: 'appShare', conv, path: b.detail }); });
     c.appendChild(btns); return c;
   }
-  function fixApp(path, errs, auto) { if (S.gen.running) { toast('Aguarde a resposta terminar.'); return; } toCode(); send('Testei "' + path + '" e encontrei:\n- ' + errs.join('\n- ') + '\nDescubra a causa, corrija nos arquivos e confira o resto.', auto); }
+  function fixApp(path, errs, auto) { if (S.gen.running) { toast('Aguarde a resposta terminar.'); return; } if (kindOf() === 'chat') toBuild(false); send('Testei "' + path + '" e encontrei:\n- ' + errs.join('\n- ') + '\nDescubra a causa, corrija nos arquivos e confira o resto.', auto); }
   const redrawApp = path => { const m = [...msgs].reverse().find(x => (x.blocks || []).some(b => b.kind === 'app' && b.detail === path)); if (m) updateMsgDom(m); };
 
   /* cena com erro: pede a correção sozinho, no máximo 2 vezes por pedido */
@@ -499,6 +500,7 @@
   function renderMsgs(force) {
     msgsEl.textContent = '';
     msgs.forEach(m => msgsEl.appendChild(buildMsgEl(m)));
+    if (!msgs.length && kindOf() === 'game') Studio.load();
     msgsEl.appendChild(mateEl); mateSync(true);
     $('#empty-state').classList.toggle('hidden', msgs.length > 0);
     msgsEl.style.display = msgs.length === 0 ? 'none' : 'flex';
@@ -541,7 +543,9 @@
   function send(textOverride, auto) {
     if (S.gen.running) return;
     if (!auto) fixes = 0;
-    if (kindOf() === 'chat' && BUILD_RX.test(textOverride != null ? textOverride : $('#input').value) && !/v[ií]deo|roteiro|ideias?|\btextos?\b|\blistas?\b|\bresumo|\bnomes?\b/i.test(textOverride != null ? textOverride : $('#input').value)) toCode();
+    const said = String(textOverride != null ? textOverride : $('#input').value), wants = BUILD_RX.test(said) && !/v[ií]deo|roteiro|ideias?|\btextos?\b|\blistas?\b|\bresumo|\bnomes?\b/i.test(said), isGame = /\b(jogos?|joguinhos?|games?)\b/i.test(said);
+    if (!auto && !pending.length && textOverride == null && Studio.shortcut(said.trim())) { $('#input').value = ''; autosize(); return; }
+    if (wants && (kindOf() === 'chat' || (kindOf() === 'code' && isGame && !msgs.length) || (kindOf() === 'game' && !isGame && !msgs.length))) toBuild(isGame);
     const ta = $('#input');
     const text = String(textOverride != null ? textOverride : ta.value).trim();
     if (!text && !pending.length) return;
@@ -581,7 +585,7 @@
   }
   function buildSugg(container) {
     container.textContent = '';
-    SUGGESTIONS[kindOf()].forEach(s => {
+    (SUGGESTIONS[kindOf()] || []).forEach(s => {
       const b = el('button', '', ic(s.e) + '<span>' + esc(s.t) + '</span>'); b.type = 'button';
       b.addEventListener('click', () => { if (s.fn) { s.fn(); return; } const t = $('#input'); t.value = s.p; autosize(); t.focus(); t.setSelectionRange(s.p.length, s.p.length); }); container.appendChild(b);
     });
@@ -594,7 +598,7 @@
     const items = S.convs.filter(c => !q || (c.name || '').toLowerCase().includes(q) || (c.preview || '').toLowerCase().includes(q));
     if (!items.length) { list.appendChild(el('div', 'empty-s', q ? 'Nenhuma conversa encontrada.' : 'Nenhuma conversa ainda.')); return; }
     items.forEach(c => {
-      const b = el('button', 'row' + (c.id === S.conv.id ? ' on' : ''), ic(c.kind === 'chat' ? 'msgs' : 'code') + '<span class="rt"><b>' + esc(c.name) + '</b><small>' + esc(c.preview || 'Sem mensagens') + '</small></span><time>' + esc(ago(c.ts)) + '</time>');
+      const b = el('button', 'row' + (c.id === S.conv.id ? ' on' : ''), ic(c.kind === 'chat' ? 'msgs' : c.kind === 'game' ? 'game' : 'code') + '<span class="rt"><b>' + esc(c.name) + '</b><small>' + esc(c.preview || 'Sem mensagens') + '</small></span><time>' + esc(ago(c.ts)) + '</time>');
       b.type = 'button';
       holdable(b, () => { N.post({ a: 'openConv', id: c.id }); go('chat'); }, () => convMenu(c));
       list.appendChild(b);
@@ -605,7 +609,7 @@
       title: c.name, actions: [
         { label: 'Abrir', icon: 'msgs', onClick: () => { N.post({ a: 'openConv', id: c.id }); go('chat'); } },
         { label: 'Renomear', icon: 'edit', onClick: () => promptSheet('Renomear conversa', c.name, 'Salvar', v => v.trim() && N.post({ a: 'renameConv', id: c.id, name: v.trim() })) },
-        { label: 'Excluir', kind: 'danger', icon: 'trash', onClick: () => confirmSheet('Excluir conversa?', 'O histórico desta conversa será apagado. Os arquivos da pasta não são removidos.', 'Excluir', () => N.post({ a: 'deleteConv', id: c.id })) },
+        { label: 'Excluir', kind: 'danger', icon: 'trash', onClick: () => confirmSheet('Excluir conversa?', c.folderKind === 'saf' ? 'O histórico desta conversa será apagado. Os arquivos da pasta do celular continuam lá.' : 'O histórico e tudo o que foi criado nesta conversa, como jogos e sites, serão apagados.', 'Excluir', () => N.post({ a: 'deleteConv', id: c.id })) },
         { label: 'Fechar' }]
     });
   }
@@ -626,7 +630,7 @@
     const add = (label, cls, fn) => { const b = el('button', 'btn ' + cls, label); b.type = 'button'; b.addEventListener('click', fn); btns.appendChild(b); };
     add(f.kind === 'saf' ? 'Alterar pasta' : 'Escolher pasta', 'primary', () => N.post({ a: 'pickFolder' }));
     if (f.kind === 'saf') { add('Sincronizar agora', '', () => N.post({ a: 'syncNow' })); add('Relatório', '', () => N.post({ a: 'report' })); add('Usar só a interna', '', () => N.post({ a: 'useInternal' })); }
-    card.appendChild(btns);
+    add('Enviar para o GitHub', '', () => Studio.publish(S.conv.id, '', S.conv.name)); card.appendChild(btns);
     renderFs();
   }
   function lsDir(path) { fs.loading = true; fs.path = path || ''; renderFs(); N.post({ a: 'ls', path: fs.path }); }
@@ -646,7 +650,7 @@
       list.appendChild(r);
     });
   }
-  function htmlSheet(p) { const conv = S.conv.id; openSheet({ title: p.split('/').pop(), actions: [{ label: 'Abrir', kind: 'primary', icon: 'play', onClick: () => N.post({ a: 'appOpen', conv, path: p }) }, { label: 'Ver código', icon: 'code', onClick: () => N.post({ a: 'cat', path: p }) }, { label: 'Compartilhar', icon: 'share', onClick: () => N.post({ a: 'appShare', conv, path: p }) }] }); }
+  function htmlSheet(p) { const conv = S.conv.id; openSheet({ title: p.split('/').pop(), actions: [{ label: 'Abrir', kind: 'primary', icon: 'play', onClick: () => N.post({ a: 'appOpen', conv, path: p }) }, { label: 'Ver código', icon: 'code', onClick: () => N.post({ a: 'cat', path: p }) }, { label: 'Criar APK', icon: 'down2', keep: true, onClick: () => Studio.apk(conv, p) }, { label: 'Publicar', icon: 'globe', keep: true, onClick: () => Studio.publish(conv, p, '', true) }, { label: 'Compartilhar', icon: 'share', onClick: () => N.post({ a: 'appShare', conv, path: p }) }] }); }
   async function openVideo(p) {
     const conv = S.conv.id, node = await window.Video.open(conv, p); if (!node) return;
     openSheet({ title: p.split('/').pop(), node, actions: [
@@ -670,7 +674,7 @@
     const seg = $('#theme-seg'), th = (S.settings || {}).theme || 'dark'; seg.textContent = '';
     THEMES.forEach(([id, t]) => { const b = el('button', th === id ? 'on' : '', t); b.type = 'button'; b.addEventListener('click', () => setting('theme', id)); seg.appendChild(b); });
     modeNodes($('#mode-list')); levelNodes($('#level-box'));
-    ['chat', 'code'].forEach(k => { $('#sub-' + k).textContent = modelName(k) || 'Escolher'; });
+    $('#gh-s').textContent = S.github ? 'Conectado como ' + S.github : 'Conectar para enviar projetos'; ['chat', 'code'].forEach(k => { $('#sub-' + k).textContent = modelName(k) || 'Escolher'; });
     const [t, k] = srvText();
     $('#srv-title').textContent = t;
     $('#srv-sub').textContent = S.server.state === 'READY' ? 'Rodando neste aparelho' : (S.server.msg || 'Aguarde alguns instantes');
@@ -695,10 +699,11 @@
   const FAQ = [
     ['A IA não responde ou dá erro', 'Toque no nome do modelo, na caixa de mensagem, e escolha outro. Se todos falharem, a chave pode ter vencido ou ficado sem saldo: toque em Conectar e cole uma nova. Em Configurações, “Reiniciar assistente” também ajuda.'],
     ['Como conseguir uma chave de API?', 'Abra Conectar provedor, escolha um serviço e toque em “Onde pegar a chave”. Alguns têm plano gratuito com limite de uso. A chave fica guardada só no seu celular.'],
-    ['Qual a diferença entre Chat e Code?', 'Chat é para conversar, pesquisar e criar vídeos. Code cria sites, jogos e arquivos na pasta que você escolher. Cada um tem o próprio modelo.'],
-    ['Como fazer um site ou jogo bom?', 'Em Code, toque em + e escolha Criar site ou Criar jogo. Descreva com detalhes. O app abre e testa o resultado sozinho, e pede a correção se achar erro. Depois peça mudanças, como “deixe mais difícil” ou “troque para tons de verde”. Um modelo de IA mais forte dá resultados bem melhores.'],
+    ['Qual a diferença entre Chat, Code e Jogos?', 'Chat é para conversar, pesquisar e criar vídeos. Code cria sites e arquivos na pasta que você escolher. Jogos é só para jogos: tem modelos prontos e guarda tudo o que você já criou.'],
+    ['Como fazer um site ou jogo bom?', 'Para site, toque em + no Code e escolha Criar site. Para jogo, abra a aba Jogos e toque em um modelo. Descreva com detalhes. O app testa o resultado sozinho e pede a correção se achar erro. Depois peça mudanças, como “deixe mais difícil” ou “troque para tons de verde”. Um modelo de IA mais forte dá resultados bem melhores.'],
     ['Como adicionar habilidades e plugins?', 'Abra Habilidades e plugins e toque em Adicionar. Vale link do GitHub, arquivo .skill ou .zip, comando /plugin install ou o texto pronto. Também dá para mandar qualquer um deles no chat, ou pedir “crie uma habilidade para…” e tocar no botão que aparece.'],
-    ['Como colocar meu site na internet?', 'Toque em Compartilhar no cartão do site para receber o arquivo. Sites de uma página viram um único .html, que serviços de hospedagem aceitam. Para vários arquivos, vem um .zip.'],
+    ['Como transformar em APK?', 'Toque em Criar APK no cartão do jogo ou site, escolha nome e ícone e instale ou envie para alguém. Quando você mudar o jogo e criar de novo, a versão nova instala por cima da antiga. Se desinstalar o Sasa AI, os próximos APKs não atualizam os antigos.'],
+    ['Como colocar na internet?', 'Toque em Publicar no cartão. O app envia para o seu GitHub e devolve um link que qualquer pessoa abre, de graça. Para mandar o projeto inteiro, abra Projetos e arquivos e toque em Enviar para o GitHub.'],
     ['Como fazer um vídeo bom?', 'Conte a história com detalhes: quem são os personagens, onde acontece, qual é o problema e como termina. Depois peça ajustes, como “deixe o final mais engraçado”.'],
     ['Como deixar a voz melhor?', 'Em Configurações, abra Voz dos vídeos e escolha De IA. Precisa de uma chave do Google AI Studio, que tem plano grátis. Ou toque em Editar falas no vídeo e grave com a sua própria voz.'],
     ['Como mudar uma fala do vídeo?', 'Toque em Editar falas, mude o texto e toque em Gravar vídeo de novo. Não gasta mensagens da IA.'],
@@ -806,7 +811,7 @@
       case 'update': updateSheet(); break;
       case 'addPack': go('skills'); addSheet(); break;
       case 'donate': go('donate'); break;
-      case 'voice': voiceSheet(); break;
+      case 'voice': voiceSheet(); break; case 'github': Studio.account(); break;
       case 'providers': connectSheet(); break;
       case 'modelChat': modelSheet('chat'); break; case 'modelCode': modelSheet('code'); break;
       case 'panel': N.post({ a: 'admin' }); break;
@@ -908,6 +913,8 @@
       openSheet({ title: name, node: pre, actions: [{ label: 'Copiar conteúdo', icon: 'copy', keep: true, onClick: () => { N.post({ a: 'copy', text: data.text }); toast('Copiado'); } }, { label: 'Fechar' }] });
     },
     models(d) { catBusy = false; if (d.error) catErr = d.error; else { cat = d; catErr = ''; if (d.default) S.model = d.default; } if (drawModels) drawModels(); renderChrome(); },
+    games(l) { Studio.games(l); }, apkInfo(d) { Studio.apkInfo(d); }, apkDone(d) { Studio.apkDone(d); }, apkInstalled() { toast('Instalado. O ícone já está no celular.'); closeSheet(); },
+    ghInfo(d) { Studio.ghInfo(d); }, ghConnected(d) { Studio.ghConnected(d); }, ghStep(d) { Studio.ghStep(d); }, ghDone(d) { Studio.ghDone(d); },
     adminClosed() { askModels(false); },
     keySaved(name, err) { if (err) { toast(err); const b = $('#sheet-actions .btn'); if (b && $('#k-input')) { b.disabled = false; b.textContent = 'Salvar chave'; } } else { toast(name + ' conectado'); catBusy = true; modelSheet(sheetKind); } },
     skills(list) { skills = list; if (view === 'skills') renderSkills(); },

@@ -26,7 +26,14 @@ object Prompts {
         (if (level == "low") "" else " Em tarefas com várias partes, divida em etapas e siga até o fim. Leia os arquivos antes de alterá-los. " +
             "Depois de escrever código, rode ou teste o que for possível, leia o erro e corrija a causa até funcionar; só diga que funciona se você testou. " +
             "Em telas, sites e jogos, planeje antes o conceito e as partes, escreva tudo de uma vez e depois releia o arquivo inteiro como um revisor exigente: corrija o que estiver genérico, vazio ou quebrado. " +
-            "O aplicativo abre e testa sozinho qualquer index.html da pasta, então não peça para a pessoa abrir arquivos nem rodar comandos.")
+            "O aplicativo abre e testa sozinho qualquer index.html da pasta, então não peça para a pessoa abrir arquivos nem rodar comandos.") +
+        " Sites e jogos são feitos em HTML por dentro, e o botão \"Criar APK\" do aplicativo transforma o resultado em um aplicativo Android instalável. " +
+        "Se pedirem APK ou aplicativo, crie o projeto normalmente, com index.html, e diga para tocar em Criar APK no cartão dele: não tente compilar, não use Gradle nem Android Studio. " +
+        "Para mandar ao GitHub ou publicar na internet, o botão é \"Publicar\", no mesmo cartão: não use git nem peça chaves ou senhas."
+
+    /** Aba Jogos: tudo o que for pedido ali é sobre o jogo. */
+    const val GAME = " A pessoa está na aba Jogos do aplicativo: trate todo pedido como criação ou mudança de um jogo. " +
+        "Use a habilidade criar-jogo, entregue o jogo pronto para jogar e fale dele como um jogo, sem citar HTML, arquivos ou código, a menos que perguntem."
 
     fun chat(level: String): String =
         "Você é um assistente de conversa em um aplicativo de celular. Hoje é ${SimpleDateFormat("d 'de' MMMM 'de' yyyy", Locale("pt", "BR")).format(Date())}. " +
@@ -41,11 +48,11 @@ object Prompts {
     private val SITE_RX = Regex("\\b(sites?|website|web ?site|landing|p[áa]gina|loja virtual|loja online|card[áa]pio|portf[óo]lio|convite|curr[íi]culo|html|dashboard|painel|blog)\\b", RegexOption.IGNORE_CASE)
 
     /** Habilidades do app que este pedido usa: por palavra ou porque a conversa já está trabalhando nisso. */
-    fun guides(prompt: String, chat: Boolean, hadVideo: Boolean, hadGame: Boolean, hadSite: Boolean): List<String> {
+    fun guides(prompt: String, chat: Boolean, onlyGame: Boolean, hadVideo: Boolean, hadGame: Boolean, hadSite: Boolean): List<String> {
         val out = ArrayList<String>()
-        val game = !chat && (GAME_RX.containsMatchIn(prompt) || hadGame)
+        val game = !chat && (onlyGame || GAME_RX.containsMatchIn(prompt) || hadGame)
         if (game) out += "criar-jogo"
-        if (!chat && (SITE_RX.containsMatchIn(prompt) || hadSite) && !(game && !hadSite && !Regex("\\bsites?\\b", RegexOption.IGNORE_CASE).containsMatchIn(prompt))) out += "criar-site"
+        if (!chat && !onlyGame && (SITE_RX.containsMatchIn(prompt) || hadSite) && !(game && !hadSite && !Regex("\\bsites?\\b", RegexOption.IGNORE_CASE).containsMatchIn(prompt))) out += "criar-site"
         if ((VIDEO_RX.containsMatchIn(prompt) && !game) || hadVideo || Regex("\\bv[íi]deos?\\b|\\bmp4\\b", RegexOption.IGNORE_CASE).containsMatchIn(prompt)) out += "criar-video"
         return out
     }

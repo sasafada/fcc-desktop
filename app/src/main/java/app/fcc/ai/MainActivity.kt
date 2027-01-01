@@ -75,6 +75,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
     private lateinit var web: WebView
     private lateinit var controller: ChatController
     private var pickingFor: String? = null
+    private var installer: android.content.BroadcastReceiver? = null
     private var savingVideo: Pair<java.io.File, Boolean>? = null
     private val exported = HashMap<String, Uri>()
 
@@ -132,6 +133,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
     override fun onDestroy() {
         popups.forEach { try { it.destroy() } catch (_: Exception) {} }
         popups.clear()
+        installer?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
         controller.release()
         Rootfs.detach(this)
         adminWeb?.destroy(); obraWeb?.destroy()
@@ -219,7 +221,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
     /** Salva o MP4 na galeria (Filmes/Sasa AI) e sites ou jogos em Downloads/Sasa AI. Android 9 ou anterior: o usuário escolhe onde. */
     override fun exportVideo(file: java.io.File, share: Boolean) {
         val key = "${file.path}:${file.lastModified()}"
-        val mime = when (file.extension.lowercase()) { "html" -> "text/html"; "zip" -> "application/zip"; else -> "video/mp4" }; val video = mime == "video/mp4"
+        val mime = when (file.extension.lowercase()) { "html" -> "text/html"; "zip" -> "application/zip"; "apk" -> "application/vnd.android.package-archive"; else -> "video/mp4" }; val video = mime == "video/mp4"
         exported[key]?.let { u -> if (share) { shareVideo(u, mime); return } }
         if (Build.VERSION.SDK_INT < 29) {
             savingVideo = file to share
@@ -295,6 +297,38 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
     private fun copyTo(file: java.io.File, uri: Uri) {
         val out = contentResolver.openOutputStream(uri) ?: throw java.io.IOException("sem acesso ao destino")
         out.use { o -> file.inputStream().use { it.copyTo(o) } }
+    }
+
+    /** Instala o APK criado pelo app. O próprio Android mostra a confirmação e pede a permissão na primeira vez. */
+    override fun installApk(file: java.io.File) {
+        val action = "app.fcc.ai.INSTALOU"
+        if (installer == null) {
+            installer = object : android.content.BroadcastReceiver() {
+                @Suppress("DEPRECATION")
+                override fun onReceive(c: Context, i: Intent) {
+                    val st = i.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -99); val msg = i.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
+                    when (st) {
+                        android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION -> try { i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)?.let { startActivity(it) } } catch (e: Exception) { Toast.makeText(this@MainActivity, "Não consegui abrir o instalador: ${e.message}", Toast.LENGTH_LONG).show() }
+                        android.content.pm.PackageInstaller.STATUS_SUCCESS -> js("FCC.apkInstalled()")
+                        android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED -> {}
+                        android.content.pm.PackageInstaller.STATUS_FAILURE_CONFLICT -> Toast.makeText(this@MainActivity, "Já existe uma versão com outra assinatura. Desinstale a antiga e tente de novo.", Toast.LENGTH_LONG).show()
+                        else -> Toast.makeText(this@MainActivity, "O Android não instalou: ${msg.take(120)}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(installer, android.content.IntentFilter(action), Context.RECEIVER_NOT_EXPORTED) else @Suppress("UnspecifiedRegisterReceiverFlag") registerReceiver(installer, android.content.IntentFilter(action))
+        }
+        Thread {
+            try {
+                val pi = packageManager.packageInstaller
+                val id = pi.createSession(android.content.pm.PackageInstaller.SessionParams(android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL))
+                pi.openSession(id).use { s ->
+                    s.openWrite("app", 0, file.length()).use { o -> file.inputStream().use { it.copyTo(o) }; s.fsync(o) }
+                    val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0)
+                    s.commit(android.app.PendingIntent.getBroadcast(this, id, Intent(action).setPackage(packageName), flags).intentSender)
+                }
+            } catch (e: Exception) { ui.post { Toast.makeText(this, "Não consegui instalar: ${e.message}", Toast.LENGTH_LONG).show() } }
+        }.start()
     }
 
     private fun shareVideo(uri: Uri, mime: String = "video/mp4") {

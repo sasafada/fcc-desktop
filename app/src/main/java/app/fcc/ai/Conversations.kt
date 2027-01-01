@@ -15,7 +15,7 @@ data class Conversation(
     var internal: Boolean = false,      // escolheu usar só a pasta interna do app (sem sincronizar)
     var treeName: String? = null,       // nome exibido da pasta escolhida
     var claudeSession: String? = null,  // id da sessão do Claude Code (para --resume)
-    var kind: String = "code",          // "code" (mexe em arquivos) | "chat" (só conversa)
+    var kind: String = "code",          // "code" (mexe em arquivos) | "chat" (só conversa) | "game" (só jogos)
 )
 
 /** Persistência simples (JSON em filesDir) das conversas e de qual está ativa. */
@@ -41,7 +41,7 @@ class ConversationStore(private val ctx: Context) {
                         o.optBoolean("internal", false),
                         if (o.isNull("treeName")) null else o.optString("treeName").ifEmpty { null },
                         if (o.isNull("session")) null else o.optString("session").ifEmpty { null },
-                        if (o.optString("kind") == "chat") "chat" else "code"))
+                        o.optString("kind").takeIf { it == "chat" || it == "game" } ?: "code"))
                 }
             }
         } catch (_: Exception) { items.clear() }
