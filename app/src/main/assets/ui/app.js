@@ -52,7 +52,7 @@
       b.addEventListener('click', () => { if (a.keep !== true) closeSheet(); if (a.onClick) a.onClick(); });
       acts.appendChild(b);
     });
-    $('#sheet-backdrop').classList.add('on');
+    $('#sheet-backdrop').classList.add('on'); body.scrollTop = 0;
     if (o.focus) setTimeout(() => { const i = $(o.focus); if (i) { i.focus(); i.select && i.select(); } }, 120);
   }
   let sheetEnd = null; const endSheet = () => { const f = sheetEnd; sheetEnd = null; if (f) f(); };
@@ -193,7 +193,7 @@
   /* ---------- Modelo e esforço ---------- */
   const LEVELS = [['low', 'Rápido', 'Responde logo. Bom para perguntas simples.'], ['high', 'Caprichado', 'Pensa antes, revisa e entrega completo.'], ['max', 'Máximo', 'Compara caminhos e se corrige. Demora e gasta mais.']];
   const shortName = id => String(id || '').split('/').pop().replace(/:.*$/, '').replace(/^(nvidia|meta|openai|google)[-_.]/i, '');
-  const picked = k => ((S.picked || {})[k === 'chat' ? 'chat' : 'code'] || S.model || '');
+  const picked = k => { const p = S.picked || {}; return p[k] || p[k === 'chat' || k === 'video' ? 'chat' : 'code'] || S.model || ''; };
   const modelName = k => shortName(picked(k || kindOf()));
   function levelNodes(box) {
     const cur = (S.settings || {}).level || 'high'; box.textContent = '';
@@ -203,7 +203,8 @@
   }
   /* lista de modelos dentro do app; Chat e Code têm escolhas separadas */
   let cat = null, catErr = '', catBusy = false, sheetKind = 'chat', drawModels = null;
-  const STRONG = /opus|sonnet|fable|gpt-5|gemini.*pro|deepseek-(v|r)\d|kimi-k|glm-\d|qwen3.*(coder|max|235b|397b)|ultra|grok-4|minimax-m|mistral-large/i;
+  /* família forte que ainda não tem nota no catálogo */
+  const STRONG = /opus|sonnet|fable|gpt-[6-9]|gemini-([4-9]|\d\d).*(neon|carbon|argon|hydrogen|helium)|gemini.*pro|deepseek-v[4-9]|kimi-k[3-9]|glm-([6-9]|5[.-][3-9])|qwen[4-9].*max|grok-[5-9]|minimax-m[3-9]/i, WEAK = /mini|nano|lite|luna|small|air|tiny|\b\d{1,2}b\b/i;
   function askModels(refresh) { catBusy = true; catErr = ''; if (drawModels) drawModels(); N.post({ a: 'models', refresh: !!refresh }); }
   /* ---------- primeiro uso: conectar, escolher o modelo, criar ---------- */
   const FREE = ['nvidia_nim', 'gemini', 'open_router', 'groq'], provOk = id => !!id && ((cat && cat.providers) || []).some(p => p.ready && p.id === String(id).split('/')[0]);
@@ -218,26 +219,49 @@
       if (n === 1) { FREE.slice(0, 3).map(id => P.find(p => p.id === id && p.key)).filter(Boolean).forEach((p, k) => add(p.name, k ? '' : 'primary', () => keySheet(p))); add('Outros', '', connectSheet); } else add('Escolher modelo', 'primary', () => modelSheet(kindOf())); box.appendChild(b);
     });
   }
-  function modelSheet(kind) {
-    sheetKind = (kind || kindOf()) === 'chat' ? 'chat' : 'code'; let all = false;
-    const box = el('div', 'brain'), seg = el('div', 'seg'), find = el('label', 'find', ic('search', 'dim') + '<input type="search" placeholder="Buscar modelo" autocomplete="off">'), list = el('div', 'mlist'), q = $('input', find);
-    const tabs = () => { seg.textContent = ''; [['chat', 'Chat'], ['code', 'Code e Jogos']].forEach(([id, t]) => { const b = el('button', id === sheetKind ? 'on' : '', t); b.type = 'button'; b.addEventListener('click', () => { sheetKind = id; tabs(); draw(); }); seg.appendChild(b); }); };
-    const head = t => list.appendChild(el('h4', '', esc(t)));
-    const item = m => { const on = picked(sheetKind) === m.id, b = el('button', 'row' + (on ? ' on' : ''), '<span class="rt"><b>' + esc(m.name) + '</b><small>' + esc(m.provider) + '</small></span>' + (on ? ic('check', 'acc') : '')); b.type = 'button'; b.addEventListener('click', () => { const other = sheetKind === 'chat' ? 'code' : 'chat', both = cat && !provOk(picked(other)); [sheetKind].concat(both ? other : []).forEach(k => { S.picked = Object.assign({}, S.picked, { [k]: m.id }); N.post({ a: 'pickModel', kind: k, id: m.id }); }); closeSheet(); renderChrome(); toast((both ? 'O app' : sheetKind === 'chat' ? 'Chat' : 'Code') + ' agora usa ' + shortName(m.id)); }); list.appendChild(b); };
+  /* ---------- modelos separados por tarefa e por preço ---------- */
+  const TAREFA = { chat: ['Chat', 'chat', 'conversar'], code: ['Code', 'site', 'sites e código'], game: ['Jogos', 'game', 'jogos'], video: ['Vídeos', 'video', 'vídeos'] }, SELO = { 3: 'Ótimo', 2: 'Bom', 1: 'Simples' };
+  const grade = (m, k) => { const g = ((m && m.grade) || {})[TAREFA[k][1]] || 0; return g || (m && STRONG.test(m.id) && !WEAK.test(m.id) ? 2 : 0); }, pts = (m, k) => ((m.score || {})[TAREFA[k][1]] || 0);
+  const paid = m => m.cost === 'paid' || m.cost === 'sub' || !m.cost, costTxt = m => m.cost === 'free' ? (m.short ? 'Grátis, limite curto' : 'Grátis com limite') : m.cost === 'local' ? 'Grátis, roda com você' : m.cost === 'sub' ? 'Na sua assinatura' : 'Pago' + (['', ', custo baixo', ', custo médio', ', custo alto'][m.price || 0]);
+  /* só os que dão conta da tarefa, do melhor para o pior; limite curto não aguenta jogo, site nem vídeo */
+  const ready = () => ((cat && cat.models) || []).filter(m => m.ready !== false), good = (k, M) => (M || ready()).filter(m => grade(m, k) >= 2 && (k === 'chat' || !m.short)).sort((a, b) => grade(b, k) - grade(a, k) || pts(b, k) - pts(a, k) || (a.price || 0) - (b.price || 0));
+  const find = id => ((cat && cat.models) || []).find(m => m.id === id);
+  function pick(k, m) {
+    const fix = ['chat', 'code'].filter(x => x !== k && cat && !provOk(picked(x))); [k, ...fix].forEach(x => { S.picked = Object.assign({}, S.picked, { [x]: m ? m.id : '' }); N.post({ a: 'pickModel', kind: x, id: m ? m.id : '' }); });
+    renderChrome(); if (view === 'settings') renderSettings(); toast(m ? TAREFA[k][0] + ': ' + shortName(m.id) : TAREFA[k][0] + ' volta a usar ' + shortName(picked(k)));
+  }
+  function modelSheet(kind, ask) {
+    sheetKind = TAREFA[kind] ? kind : kindOf(); let all = false, area = '';
+    const box = el('div', 'brain'), seg = el('div', 'seg'), fin = el('div', 'seg cost'), find1 = el('label', 'find', ic('search', 'dim') + '<input type="search" placeholder="Buscar entre todos" autocomplete="off">'), list = el('div', 'mlist'), q = $('input', find1);
+    const tabs = () => { seg.textContent = ''; Object.entries(TAREFA).forEach(([id, t]) => { const b = el('button', id === sheetKind ? 'on' : '', t[0]); b.type = 'button'; b.addEventListener('click', () => { sheetKind = id; all = false; tabs(); draw(); }); seg.appendChild(b); }); };
+    const head = t => list.appendChild(el('h4', '', esc(t))), tip = t => list.appendChild(el('p', 'tip', t));
+    const item = m => { const own = (S.picked || {})[sheetKind], on = picked(sheetKind) === m.id, g = grade(m, sheetKind), known = ((m.grade || {})[TAREFA[sheetKind][1]] || 0) > 0, b = el('button', 'row' + (on ? ' on' : ''), '<span class="rt"><b>' + esc(nice(m)) + '</b><small>' + esc(m.provider + ' · ' + costTxt(m)) + '</small></span>' + (g ? '<span class="selo g' + g + '">' + (known ? SELO[g] : 'Sem nota') + '</span>' : '') + (on ? ic('check', 'acc') : '')); b.type = 'button'; b.addEventListener('click', () => { if (!on || !own) pick(sheetKind, m); const f = ask && ask.go; closeSheet(); if (f) f(); }); list.appendChild(b); };
     function draw() {
-      list.textContent = ''; const s = q.value.trim().toLowerCase(), M = ((cat && cat.models) || []).filter(m => m.ready !== false), hit = M.filter(m => !s || (m.id + ' ' + m.name + ' ' + m.provider).toLowerCase().includes(s));
-      if (catBusy && !M.length) { list.appendChild(el('p', 'tip', '<i class="spin"></i> Carregando modelos…')); return; }
-      if (catErr) list.appendChild(el('p', 'tip', esc(catErr)));
-      if (!M.length) { list.appendChild(el('p', 'tip', 'Nenhum modelo ainda. Conecte um provedor com a chave de API dele e os modelos aparecem aqui.')); return; }
-      if (!hit.length) { list.appendChild(el('p', 'tip', 'Nenhum modelo com esse nome.')); return; }
-      const cur = hit.find(m => m.id === picked(sheetKind)), strong = s ? [] : hit.filter(m => STRONG.test(m.id) && m !== cur).slice(0, 6); if (cur) { head('Em uso'); item(cur); } if (strong.length) { head('Mais capazes'); strong.forEach(item); }
-      const rest = hit.filter(m => m !== cur && !strong.includes(m)), cap = s || all ? 200 : 25; let prov = ''; rest.sort((x, y) => x.provider.localeCompare(y.provider) || x.name.localeCompare(y.name)).slice(0, cap).forEach(m => { if (m.provider !== prov) { prov = m.provider; head(prov); } item(m); });
-      if (rest.length > cap) { const b = el('button', 'btn block', 'Mostrar mais ' + (rest.length - cap)); b.type = 'button'; b.addEventListener('click', () => { all = true; draw(); }); list.appendChild(b); }
+      const k = sheetKind, t = TAREFA[k], s = q.value.trim().toLowerCase(), M = ready(), G = good(k, M), cur = find(picked(k)); list.textContent = '';
+      if (!area && M.length) area = cur && paid(cur) ? 'paid' : G.some(m => !paid(m)) || !G.length ? 'free' : 'paid';
+      fin.textContent = ''; [['free', 'Grátis'], ['paid', 'Pagos'], ['all', 'Todos']].forEach(([id, x]) => { const b = el('button', id === area && !s ? 'on' : '', x); b.type = 'button'; b.addEventListener('click', () => { area = id; all = false; q.value = ''; draw(); }); fin.appendChild(b); });
+      if (catBusy && !M.length) { tip('<i class="spin"></i> Carregando modelos…'); return; } if (catErr) tip(esc(catErr)); if (!M.length) { tip('Nenhum modelo ainda. Conecte um provedor com a chave de API dele e os modelos aparecem aqui.'); return; }
+      if (s || area === 'all') {
+        const hit = M.filter(m => !s || (m.id + ' ' + m.name + ' ' + m.provider).toLowerCase().includes(s)); if (!hit.length) { tip('Nenhum modelo com esse nome.'); return; } const cap = s || all ? 200 : 25; let prov = ''; hit.sort((x, y) => x.provider.localeCompare(y.provider) || x.name.localeCompare(y.name)).slice(0, cap).forEach(m => { if (m.provider !== prov) { prov = m.provider; head(prov); } item(m); });
+        if (hit.length > cap) { const b = el('button', 'btn block', 'Mostrar mais ' + (hit.length - cap)); b.type = 'button'; b.addEventListener('click', () => { all = true; draw(); }); list.appendChild(b); } return;
+      }
+      const mine = m => (area === 'paid') === paid(m), L = G.filter(mine), cap = all ? 60 : 8; if (cur && !ask) { head('Em uso'); item(cur); } const rest = L.filter(m => ask || m !== cur);
+      if (rest.length) { head('Os melhores para ' + t[2]); rest.slice(0, cap).forEach(item); if (rest.length > cap) { const b = el('button', 'btn block', 'Mostrar mais ' + (rest.length - cap)); b.type = 'button'; b.addEventListener('click', () => { all = true; draw(); }); list.appendChild(b); } }
+      else if (!L.length) { const P = (cat && cat.providers) || [], any = M.some(mine); tip(area === 'paid' ? (any ? 'Nenhum dos seus modelos pagos tem nota boa para ' + t[2] + '. Veja em Todos.' : 'Você ainda não conectou uma IA paga.') : 'Nenhum modelo grátis conectado tem nota boa para ' + t[2] + '. Conecte outro provedor grátis ou veja os pagos.'); if (area === 'free') { const weak = M.filter(m => !paid(m) && m !== cur && !m.short && grade(m, k) === 1).sort((a, b) => pts(b, k) - pts(a, k)).slice(0, 3); if (weak.length) { head('Dá para tentar'); weak.forEach(item); } } void P; }
+      if ((k === 'game' || k === 'video') && (S.picked || {})[k] && !ask) { const b = el('button', 'btn block', 'Usar o mesmo do ' + (k === 'game' ? 'Code' : 'Chat')); b.type = 'button'; b.addEventListener('click', () => { closeSheet(); pick(k, null); }); list.appendChild(b); }
     }
     drawModels = () => { if (box.isConnected) draw(); }; q.addEventListener('input', draw); tabs();
+    if (ask) { box.append(el('p', 'lead', esc(ask.text)), fin, list, el('p', 'fine src', FONTE)); openSheet({ title: ask.title, node: box, actions: [{ label: 'Continuar com ' + curto(picked(sheetKind)), onClick: ask.keep }] }); draw(); return; }
     const tools = el('div', 'btns'), add = (t, i, fn) => { const b = el('button', 'btn', ic(i) + t); b.type = 'button'; b.addEventListener('click', fn); tools.appendChild(b); }; add('Conectar', 'plug', connectSheet); add('Atualizar', 'refresh', () => askModels(true));
-    const eff = el('div'); levelNodes(eff); box.append(seg, el('h4', '', 'Esforço'), eff, find, list, tools);
+    const eff = el('div'); levelNodes(eff); box.append(el('h4', '', 'Modelo para'), seg, fin, list, find1, el('p', 'fine src', FONTE), el('h4', '', 'Esforço'), eff, tools);
     openSheet({ title: 'Escolher modelo', node: box }); askModels(false); draw();
+  }
+  const FONTE = 'Notas do Design Arena e da Artificial Analysis, pelo catálogo do OpenRouter. Preços e limites mudam: confira no site do provedor.';
+  const curto = id => shortName(id).replace(/-free$/, '').replace(/-[3-9]\d\db-a\d+b(?=-|$)|-20\d{6}$/g, ''), nice = m => curto(m.id);
+  /* pedido pesado com modelo fraco: mostra os bons antes de gastar a mensagem */
+  function weakFor(k, go) {
+    if (!cat || (S.picked || {})[k === 'code' ? '' : k]) return false; const id = picked(k), m = find(id); if (!m || (grade(m, k) !== 1 && !m.short)) return false; const key = 'modelo-ok', seen = (() => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch (e) { return {}; } })(); if (seen[k] === id || !good(k).length) return false;
+    modelSheet(k, { title: 'Qual IA vai fazer?', text: curto(id) + (m.short ? ' tem limite curto no plano grátis e costuma parar no meio de pedidos grandes.' : ' costuma ir mal em ' + TAREFA[k][2] + '.') + ' Estes que você já conectou vão melhor:', go, keep: () => { seen[k] = id; try { localStorage.setItem(key, JSON.stringify(seen)); } catch (e) { /* pergunta de novo na próxima */ } go(); } }); return true;
   }
   function connectSheet() {
     const box = el('div', 'brain'), find = el('label', 'find', ic('search', 'dim') + '<input type="search" placeholder="Buscar provedor" autocomplete="off">'), list = el('div', 'mlist'), q = $('input', find);
@@ -298,7 +322,7 @@
     openSheet({ title, node: box, focus: '#mk-t', actions: [{ label: title, kind: 'primary', icon, keep: true, onClick: () => {
       const t = $('#mk-t').value.trim(); if (!t) { toast('Conte sua ideia primeiro.'); $('#mk-t').focus(); return; }
       if (S.gen.running) { toast('Aguarde a resposta terminar.'); return; }
-      closeSheet(); toBuild(icon === 'game', () => send(build(t, get), true));
+      closeSheet(); toBuild(icon === 'game', () => send(build(t, get), 'go'));
     } }] });
   }
   const fieldIdea = (label, ph) => '<label class="fl" for="mk-t">' + label + '</label><textarea id="mk-t" class="field" rows="4" placeholder="' + ph + '"></textarea>', segBox = (label, k, wrap) => '<label class="fl">' + label + '</label><div class="seg' + (wrap ? ' wrap' : '') + '" data-s="' + k + '"></div>';
@@ -580,11 +604,13 @@
     if (!auto) { fixes = 0; Ditado.cancel(); }
     const said = String(textOverride != null ? textOverride : $('#input').value), wants = BUILD_RX.test(said) && !/v[ií]deo|roteiro|ideias?\s+(de|para|pra)|\btextos?\b|\blistas?\b|\bresumo|\bnomes?\b/i.test(said), isGame = /\b(jogos?|joguinhos?|games?|minecraft|mundos? (3d )?de blocos)\b/i.test(said);
     if (!auto && !pending.length && textOverride == null && Studio.shortcut(said.trim())) { $('#input').value = ''; autosize(); return; }
-    if (!auto && wants && (kindOf() === 'chat' || (kindOf() === 'code' && isGame && !msgs.length) || (kindOf() === 'game' && !isGame && !msgs.length))) { const files = pending.slice(); toBuild(isGame, () => { pending = files; if (textOverride == null) { $('#input').value = ''; autosize(); } send(said, true); }); return; }
+    if (!auto && wants && (kindOf() === 'chat' || (kindOf() === 'code' && isGame && !msgs.length) || (kindOf() === 'game' && !isGame && !msgs.length))) { const files = pending.slice(); toBuild(isGame, () => { pending = files; if (textOverride == null) { $('#input').value = ''; autosize(); } send(said, 'go'); }); return; }
     const ta = $('#input');
     const text = String(textOverride != null ? textOverride : ta.value).trim();
     if (!text && !pending.length) return;
     if (!auto && !pending.length && addText(text)) { if (textOverride == null) { ta.value = ''; autosize(); } return; }
+    const big = kindOf() === 'game' || (isGame && kindOf() === 'code') ? 'game' : /v[ií]deo|\bmp4\b|desenho animado|anima[çc][ãa]o|\breels?\b|tik ?tok/i.test(text) ? 'video' : wants && kindOf() === 'code' ? 'code' : '';
+    if (big && auto !== true && auto !== 'ok') { const files = pending.slice(); if (weakFor(big, () => { pending = files; send(text, 'ok'); if (textOverride == null) { $('#input').value = ''; autosize(); } })) return; }
     draft = { text, files: pending.slice() };
     if (view !== 'chat') go('chat');
     N.post({ a: 'send', text, files: pending });
@@ -710,7 +736,7 @@
     const seg = $('#theme-seg'), th = (S.settings || {}).theme || 'dark'; seg.textContent = '';
     THEMES.forEach(([id, t]) => { const b = el('button', th === id ? 'on' : '', t); b.type = 'button'; b.addEventListener('click', () => setting('theme', id)); seg.appendChild(b); });
     modeNodes($('#mode-list')); levelNodes($('#level-box'));
-    $('#gh-s').textContent = S.github ? 'Conectado como ' + S.github : 'Conectar para enviar projetos'; ['chat', 'code'].forEach(k => { $('#sub-' + k).textContent = modelName(k) || 'Escolher'; });
+    $('#gh-s').textContent = S.github ? 'Conectado como ' + S.github : 'Conectar para enviar projetos'; ['chat', 'code', 'game', 'video'].forEach(k => { const m = find(picked(k)), own = k === 'chat' || k === 'code' || (S.picked || {})[k]; $('#sub-' + k).textContent = own ? (curto(picked(k)) || 'Escolher') + (m && m.cost ? ' · ' + (paid(m) ? 'pago' : 'grátis') : '') : 'O mesmo do ' + (k === 'game' ? 'Code' : 'Chat'); });
     const [t, k] = srvText();
     $('#srv-title').textContent = t;
     $('#srv-sub').textContent = S.server.state === 'READY' ? 'Rodando neste aparelho' : (S.server.msg || 'Aguarde alguns instantes');
@@ -742,6 +768,7 @@
     ['Como colocar na internet?', 'Toque em Publicar no cartão. O app envia para o seu GitHub e devolve um link que qualquer pessoa abre, de graça. Para mandar o projeto inteiro, abra Projetos e arquivos e toque em Enviar para o GitHub.'],
     ['Como fazer um vídeo bom?', 'Conte a história com detalhes: quem são os personagens, onde acontece, qual é o problema e como termina. Depois peça ajustes, como “deixe o final mais engraçado”.'],
     ['Como deixar a voz melhor?', 'Em Configurações, abra Voz dos vídeos e escolha Google ou ElevenLabs. As duas precisam de uma chave e têm plano grátis. Ou toque em Editar falas no vídeo e grave com a sua própria voz.'],
+    ['Qual modelo escolher?', 'Toque no nome do modelo, na caixa de mensagem. Você pode ter um para o Chat, um para o Code, um para Jogos e um para Vídeos. Em Grátis e Pagos só aparecem os que têm nota boa naquela tarefa; em Todos aparece o resto. Grátis quer dizer com limite de uso, definido pelo provedor.'],
     ['O que são Conexões?', 'São contas suas que a IA pode usar, como Notion, GitHub, Zapier e ElevenLabs. Abra o menu, toque em Conexões e escolha o serviço. Depois é só citar o nome dele no pedido. A IA começa podendo apenas consultar; você libera alterações se quiser.'],
     ['Como mudar uma fala do vídeo?', 'Toque em Editar falas, mude o texto e toque em Gravar vídeo de novo. Não gasta mensagens da IA.'],
     ['Dá para falar em vez de digitar?', 'Sim. Toque no microfone ao lado do botão de enviar e fale. O texto aparece no campo para você conferir e enviar. Toque de novo para parar. Quem transcreve é o serviço de voz do seu celular, que costuma ser o do Google.'],
@@ -854,7 +881,7 @@
       case 'donate': go('donate'); break;
       case 'voice': voiceSheet(); break; case 'instagram': N.post({ a: 'open', url: 'https://www.instagram.com/' + APP.instagram }); break; case 'github': Studio.account(); break;
       case 'providers': connectSheet(); break;
-      case 'modelChat': modelSheet('chat'); break; case 'modelCode': modelSheet('code'); break;
+      case 'modelChat': modelSheet('chat'); break; case 'modelCode': modelSheet('code'); break; case 'modelGame': modelSheet('game'); break; case 'modelVideo': modelSheet('video'); break;
       case 'panel': N.post({ a: 'admin' }); break;
       case 'exit': confirmSheet('Sair do aplicativo?', 'Isso encerrará completamente o aplicativo, incluindo o servidor local e processos em segundo plano.', 'Sair', () => N.post({ a: 'exit' })); break;
     }

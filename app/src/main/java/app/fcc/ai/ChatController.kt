@@ -95,6 +95,16 @@ class ChatController(private val ctx: Context, private val host: Host) {
         filePool.execute { val m = ProviderCheck.check(FccServer.port).model; if (m.isNotEmpty() && m != model) { model = m; ui.post { pushState() } } }
     }
 
+    private val notas = Modelos(File(ctx.filesDir, "notas-modelos.json"))
+    private val PICKS = listOf("chat", "code", "game", "video")
+    /** Modelo deste pedido: o do vídeo ou do jogo, se a pessoa escolheu um; senão, o do Chat ou do Code. */
+    private fun modelFor(c: Conversation, prompt: String): String {
+        val past = msgsOf(c.id); val g = { k: String -> prefs.getString("model_$k", "").orEmpty() }; val base = g(if (c.kind == "chat") "chat" else "code")
+        if (c.kind == "game") return g("game").ifEmpty { base }
+        val apps = past.flatMap { it.blocks }.filter { it.kind == "app" }; val kinds = Prompts.guides(prompt, c.kind == "chat", false, past.any { it.role == "assistant" && it.plainText().contains("```video") }, apps.any { it.label == "jogo" }, apps.any { it.label == "site" })
+        return (if ("criar-video" in kinds) g("video") else if ("criar-jogo" in kinds || "criar-mundo" in kinds) g("game") else "").ifEmpty { base }
+    }
+
     private fun loadModels(refresh: Boolean) {
         val reply: (Map<String, Any?>) -> Unit = { host.js("FCC.models(${MiniJson.stringify(it)})") }
         if (FccServer.state != FccServer.State.READY) { reply(mapOf("error" to "O assistente ainda está iniciando. Aguarde alguns segundos.")); return }
@@ -102,7 +112,8 @@ class ChatController(private val ctx: Context, private val host: Host) {
             try {
                 val r = FccApi.models(FccServer.port, refresh)
                 (r["default"] as? String)?.takeIf { it.isNotEmpty() }?.let { model = it }
-                reply(r)
+                @Suppress("UNCHECKED_CAST") fun full() = r + mapOf("models" to notas.mark((r["models"] as? List<Map<String, Any?>>).orEmpty()))
+                reply(full()); voicePool.execute { if (notas.refresh()) reply(full()) }
             } catch (e: Exception) { reply(mapOf("error" to "Não consegui carregar os modelos: ${e.message}")) }
         }
     }
@@ -198,7 +209,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
             "report" -> showReport(store.active())
             "admin" -> host.openAdmin(if (m["focus"] == "models") "/model_config" else "")
             "models" -> loadModels(m["refresh"] == true)
-            "pickModel" -> { val k = if (m["kind"] == "chat") "chat" else "code"; prefs.edit().putString("model_$k", (m["id"] as? String).orEmpty()).apply(); pushState() }
+            "pickModel" -> { val k = (m["kind"] as? String)?.takeIf { it in PICKS } ?: "code"; prefs.edit().putString("model_$k", (m["id"] as? String).orEmpty()).apply(); pushState() }
             "addKey" -> addKey(m["key"] as? String ?: "", (m["value"] as? String).orEmpty().trim(), m["name"] as? String ?: "")
             "tts" -> host.speak(m["id"] as? String ?: "", (m["text"] as? String ?: "").take(3000), (m["rate"] as? Number)?.toFloat() ?: 1f, (m["pitch"] as? Number)?.toFloat() ?: 1f)
             "exit" -> host.exitApp()
@@ -325,7 +336,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
                     note(c.id, am, "", "")
                 }
                 // 1b) o provedor do modelo padrão está configurado? (evita 10 tentativas silenciosas)
-                val chosen = prefs.getString(if (c.kind == "chat") "model_chat" else "model_code", "").orEmpty()
+                val chosen = modelFor(c, prompt)
                 val pc = ProviderCheck.check(FccServer.port, chosen)
                 if (chosen.isEmpty() && pc.model.isNotEmpty()) model = pc.model
                 if (!pc.ready) {
@@ -935,7 +946,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
             "gen" to mapOf("running" to turns.containsKey(c.id), "convId" to if (turns.containsKey(c.id)) c.id else ""),
             "notices" to notices, "github" to prefs.getString("gh_user", "").orEmpty(),
             "model" to model, "botpos" to prefs.getString("botpos", "{}"),
-            "picked" to mapOf("chat" to prefs.getString("model_chat", "").orEmpty(), "code" to prefs.getString("model_code", "").orEmpty()),
+            "picked" to PICKS.associateWith { prefs.getString("model_$it", "").orEmpty() },
             "settings" to mapOf("level" to (prefs.getString("level", "high") ?: "high"), "mode" to (prefs.getString("mode", "auto") ?: "auto"), "theme" to (prefs.getString("theme", "auto") ?: "auto"), "trilha" to (prefs.getString("trilha", "") ?: "")),
             "mascot" to prefs.getBoolean("mascot", true),
         )

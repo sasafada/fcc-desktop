@@ -187,3 +187,7 @@ body.k-game #chat-folder,body.k-game .empty .bot { display:none; } body.k-game .
 .cx-h { display:flex; gap:14px; align-items:center; margin-bottom:14px; } .cx-h p { margin:0; } .cx-w { display:flex; align-items:center; gap:14px; padding:10px 0 14px; } .cx-w p { margin:0; } .cx-ex { display:grid; gap:8px; margin-bottom:10px; } .cx-ex .btn { justify-content:flex-start; text-align:left; white-space:normal; min-height:48px; height:auto; padding:10px 14px; }
 .cx-d { margin:10px 0; } .cx-d summary { min-height:44px; display:flex; align-items:center; color:var(--tx2); cursor:pointer; } .cx-d p { display:flex; flex-wrap:wrap; gap:6px; } .cx-d span { padding:5px 10px; border-radius:9px; background:var(--bg); font-size:13px; } .cx-d span.w { border:1px dashed var(--line); color:var(--tx2); }
 .vcard.som .a-ic { border:0; cursor:pointer; } .vcard.som .v-bar { display:block; margin-top:8px; } .v-el .nv { max-height:38vh; overflow:auto; } .vcard.som .v-bar { margin:8px 0 0; }
+
+/* modelos por tarefa */
+#sheet-body .brain .seg.cost { margin:10px 0 14px; } #sheet-body .brain h4 { margin-bottom:8px; } .selo { flex:none; padding:4px 9px; border-radius:9px; font-size:12px; font-weight:600; background:var(--raise); color:var(--tx2); } .selo.g3 { background:#1f5a3c; color:#c9f7dc; } .selo.g2 { background:#3b3470; color:#dcd6ff; } .brain .src { margin-top:10px; } .brain > .lead { margin:0 0 12px; }
+[data-theme=light] .selo.g3 { background:#cdeedb; color:#14492d; } [data-theme=light] .selo.g2 { background:#e2ddff; color:#33277a; }
