@@ -328,6 +328,13 @@
   const Studio = window.Estudio({ trilha: () => Trilha, $, $$, el, ic, esc, N, S: () => S, openSheet, closeSheet, toast, makeSheet, fieldIdea, segBox, gameSheet, go: n => go(n), kind: () => kindOf(), size: sizeFmt, copy: t => { N.post({ a: 'copy', text: t }); toast('Link copiado'); }, home: () => !msgs.length, lastApp: () => { for (const m of [...msgs].reverse()) { const b = (m.blocks || []).filter(x => x.kind === 'app').pop(); if (b) return b; } return null; } });
   const Tour = window.Tour({ $, el, ic, esc, N, S: () => S, nome: (window.APP || {}).nome || 'Sasa AI', openSheet, connect: () => connectSheet(), linked: () => !!(cat && cat.providers && cat.providers.some(p => p.ready)), after: () => { renderChrome(); renderHelp(); } });
   const checks = {};   /* conversa+arquivo → { run, errs } */
+  let somNow = null;
+  function audioCard(b) {
+    const conv = S.conv.id, c = el('div', 'vcard som', '<div class="v-head"><button class="a-ic" type="button" aria-label="Tocar">' + ic('play') + '</button><span class="rt"><b>' + esc(b.name.replace(/-/g, ' ')) + '</b><small>Áudio MP3</small><span class="v-bar"><i></i></span></span></div><div class="btns"></div>'), pb = $('.a-ic', c), bar = $('.v-bar i', c); let a = null;
+    const face = on => { pb.innerHTML = ic(on ? 'stop' : 'play'); pb.setAttribute('aria-label', on ? 'Parar' : 'Tocar'); }, stop = () => { if (a) { a.pause(); a.currentTime = 0; } bar.style.width = 0; face(false); if (somNow === stop) somNow = null; };
+    pb.addEventListener('click', async () => { if (a && !a.paused) { stop(); return; } try { if (!a) { const q = await fetch('/ws/' + encodeURIComponent(conv) + '/' + b.detail.split('/').map(encodeURIComponent).join('/')); if (!q.ok) throw 0; a = new Audio(URL.createObjectURL(await q.blob())); a.onended = stop; a.ontimeupdate = () => { bar.style.width = (a.currentTime / (a.duration || 1)) * 100 + '%'; }; } if (somNow) somNow(); somNow = stop; face(true); await a.play(); } catch (e) { stop(); toast('Não consegui tocar o áudio.'); } });
+    [['Salvar', 'down2', false], ['Compartilhar', 'share', true]].forEach(([t, i, share]) => { const x = el('button', 'btn', ic(i) + t); x.type = 'button'; x.addEventListener('click', () => N.post({ a: 'videoExport', conv, path: b.detail, share })); $('.btns', c).appendChild(x); }); return c;
+  }
   function appCard(b) {
     const conv = S.conv.id, k = conv + b.detail, st = checks[k] || {}, jogo = b.label === 'jogo';
     const c = el('div', 'vcard app' + (jogo ? ' jogo' : ''), '<div class="v-head"><span class="a-ic">' + ic(jogo ? 'game' : 'globe') + '</span><span class="rt"><b>' + esc(b.name) + '</b><small>' + (st.run ? '<i class="spin"></i> Testando…' : st.errs && st.errs.length ? 'Precisa de ajuste' : st.errs ? 'Testado, sem erros encontrados' : jogo ? 'Jogo' : 'Site') + '</small></span></div>');
@@ -348,21 +355,25 @@
     fixes++; toast('Corrigindo o vídeo…');
     send('O vídeo deu este erro: "' + err + '". Corrija e mande o bloco de vídeo completo de novo.', true);
   }
-  window.Video.init({ N, el, ic, esc, toast, size: sizeFmt, send: t => send(t), autofix, changed: () => scrollBottom(false), voice: () => voz, voiceSheet: f => voiceSheet(f), openSheet: o => openSheet(o) });
+  window.Video.init({ N, el, ic, esc, toast, size: sizeFmt, send: t => send(t), autofix, changed: () => scrollBottom(false), elevenOn: () => vozEl(), elevenList: f => Conn.voices(f), voice: () => voz, voiceSheet: f => voiceSheet(f), openSheet: o => openSheet(o) });
 
   /* ---------- Voz dos vídeos ---------- */
   let voz = { mode: 'phone', narrator: 'Puck', hasKey: false, connected: false }, vozCb = null, vozTest = null; setTimeout(() => N.post({ a: 'voiceGet' }), 400);
   const NARR = [['Puck', 'Animado'], ['Charon', 'Documentário'], ['Fenrir', 'Empolgado'], ['Algieba', 'Suave'], ['Algenib', 'Rouco'], ['Kore', 'Firme'], ['Aoede', 'Leve'], ['Sulafat', 'Calorosa'], ['Laomedeia', 'Alegre'], ['Gacrux', 'Madura']];
+  const Conn = window.Conexoes({ $, $$, el, ic, esc, N, S: () => S, openSheet, closeSheet, toast, github: then => Studio.connect(then), voiceSheet: () => voiceSheet(), ask: t => { if (kindOf() === 'game') { toast('Abra o Chat para fazer esse pedido.'); return; } go('chat'); const i = $('#input'); i.value = t; autosize(); i.dispatchEvent(new Event('input', { bubbles: true })); i.focus(); } }); setTimeout(() => N.post({ a: 'conns' }), 450);
+  const vozEl = () => voz.mode === 'eleven' && !!voz.elevenVoice && Conn.has('elevenlabs'), vozTxt = () => { const v = $('#voz-s'); if (v) v.textContent = vozEl() ? 'ElevenLabs, ' + (voz.elevenName || 'voz escolhida') : voz.mode === 'ai' && voz.hasKey ? 'De IA, narrador ' + ((NARR.find(x => x[0] === voz.narrator) || [])[1] || '').toLowerCase() : 'Do celular'; };
   function voiceSheet(after) {
-    const ai = voz.mode === 'ai', box = el('div', 'voz', '<div class="seg"><button type="button" data-m="phone">Do celular</button><button type="button" data-m="ai">De IA</button></div><div class="v-phone"><p class="fine">Funciona sem internet e sem chave. A qualidade depende das vozes instaladas no seu Android.</p></div><div class="v-ai"><label class="fl">Narrador</label><div class="nv"></div><p class="fine">Os personagens ganham vozes próprias automaticamente.</p><div class="kb"></div></div>'), mode = m => { $$('[data-m]', box).forEach(b => b.classList.toggle('on', b.dataset.m === m)); $('.v-phone', box).hidden = m === 'ai'; $('.v-ai', box).hidden = m !== 'ai'; box.dataset.mode = m; };
+    const ai = voz.mode === 'ai', box = el('div', 'voz', '<div class="seg"><button type="button" data-m="phone">Do celular</button><button type="button" data-m="ai">Google</button><button type="button" data-m="eleven">ElevenLabs</button></div><div class="v-el"></div><div class="v-phone"><p class="fine">Funciona sem internet e sem chave. A qualidade depende das vozes instaladas no seu Android.</p></div><div class="v-ai"><label class="fl">Narrador</label><div class="nv"></div><p class="fine">Os personagens ganham vozes próprias automaticamente.</p><div class="kb"></div></div>'), mode = m => { $$('[data-m]', box).forEach(b => b.classList.toggle('on', b.dataset.m === m)); $('.v-phone', box).hidden = m !== 'phone'; $('.v-ai', box).hidden = m !== 'ai'; $('.v-el', box).hidden = m !== 'eleven'; box.dataset.mode = m; if (m === 'eleven') drawEl(); };
+    let ev = voz.elevenVoice || '', en = voz.elevenName || ''; const drawEl = () => { const q = $('.v-el', box); if (q.dataset.ok) return; q.dataset.ok = 1; if (!Conn.has('elevenlabs')) { q.innerHTML = '<p>As vozes mais naturais. Conecte sua conta da ElevenLabs; há um plano grátis.</p>'; const b = el('button', 'btn block', ic('plug') + 'Conectar ElevenLabs'); b.type = 'button'; b.addEventListener('click', () => Conn.open('elevenlabs')); q.appendChild(b); return; }
+      q.innerHTML = '<p class="lead"><i class="spin"></i> Buscando suas vozes…</p>'; Conn.voices(d => { if (d.error) { delete q.dataset.ok; q.innerHTML = '<p class="lead">' + esc(d.error) + '</p>'; return; } q.innerHTML = '<label class="fl">Narrador</label><div class="nv"></div><p class="fine">Os personagens ganham outras vozes da sua conta. Cada letra falada gasta cerca de 1 crédito, e uma fala já gravada não gasta de novo.</p>'; const g = $('.nv', q); if (!d.list.some(v => v.id === ev)) { ev = (d.list[0] || {}).id || ''; en = (d.list[0] || {}).name || ''; } d.list.forEach(v => { const b = el('button', v.id === ev ? 'on' : '', '<b>' + esc(v.name) + '</b><small>' + (v.fem ? 'Feminina' : 'Masculina') + (v.std ? '' : ', da conta') + '</small>'); b.type = 'button'; b.addEventListener('click', () => { ev = v.id; en = v.name; $$('button', g).forEach(x => x.classList.toggle('on', x === b)); }); g.appendChild(b); }); }); };
     let narr = voz.narrator; const nv = $('.nv', box); NARR.forEach(([v, d], i) => { const b = el('button', v === narr ? 'on' : '', '<b>' + d + '</b><small>' + (i < 5 ? 'Masculina' : 'Feminina') + '</small>'); b.type = 'button'; b.addEventListener('click', () => { narr = v; $$('button', nv).forEach(x => x.classList.toggle('on', x === b)); }); nv.appendChild(b); });
     const kb = $('.kb', box), full = !voz.hasKey; if (full) kb.innerHTML = (voz.connected ? '<label class="vc"><input type="checkbox" class="cbx" checked><span>Usar a chave do Gemini que já está conectada no app</span></label>' : '') + '<div class="kf"' + (voz.connected ? ' hidden' : '') + '><label class="fl" for="vz-k">Chave do Google AI Studio</label><input id="vz-k" class="field" type="password" placeholder="Cole a chave aqui" autocomplete="off"><button class="btn" type="button" data-pega style="margin-top:8px">Pegar chave grátis no Google</button></div>'; else kb.innerHTML = '<button class="btn" type="button" data-troca>Trocar a chave</button>';
     const cb = $('.cbx', kb); if (cb) cb.addEventListener('change', () => { $('.kf', kb).hidden = cb.checked; }); const pg = $('[data-pega]', kb); if (pg) pg.addEventListener('click', () => N.post({ a: 'open', url: 'https://aistudio.google.com/apikey' })); const tr = $('[data-troca]', kb); if (tr) tr.addEventListener('click', () => { N.post({ a: 'voiceSet', key: '', useConnected: false }); voz.hasKey = false; voiceSheet(after); });
     if (full) $('.v-ai', box).prepend(kb);
     kb.appendChild(el('p', 'fine', 'O texto das falas vai para o Google. O plano grátis tem limite por dia; quando acaba, o app usa a voz do celular.'));
-    $$('[data-m]', box).forEach(b => b.addEventListener('click', () => mode(b.dataset.m))); mode(ai ? 'ai' : 'phone');
-    const save = then => { const m = box.dataset.mode, o = { a: 'voiceSet', mode: m, narrator: narr }; if (m === 'ai' && full) { if (cb && cb.checked) o.useConnected = true; else { o.key = $('#vz-k', kb).value.trim(); if (!o.key) { toast('Cole a chave primeiro.'); $('#vz-k', kb).focus(); return; } } } vozCb = d => { if (d.error) toast(d.error); else then(); }; N.post(o); };
-    openSheet({ title: 'Voz dos vídeos', node: box, actions: [{ label: 'Salvar', kind: 'primary', keep: true, onClick: () => save(() => { closeSheet(); toast('Voz salva'); if (after) setTimeout(after, 250); }) }, { label: 'Ouvir exemplo', icon: 'play', keep: true, onClick: () => save(() => { toast('Preparando…'); vozTest = 'teste'; const t = 'Todo dia, ele recebia uma carta. E quem escrevia... era ele mesmo!'; if (voz.mode === 'ai') N.post({ a: 'aiTts', id: 'teste', text: t, voice: voz.narrator, style: 'energetic viral storyteller, fast-paced, curious and suspenseful' }); else N.post({ a: 'tts', id: 'teste', text: t, rate: 1, pitch: 1 }); }) }] });
+    $$('[data-m]', box).forEach(b => b.addEventListener('click', () => mode(b.dataset.m))); mode(voz.mode === 'eleven' ? 'eleven' : ai ? 'ai' : 'phone');
+    const save = then => { const m = box.dataset.mode, o = { a: 'voiceSet', mode: m, narrator: narr }; if (m === 'eleven') { if (!Conn.has('elevenlabs')) { toast('Conecte a ElevenLabs primeiro.'); return; } if (!ev) { toast('Escolha uma voz.'); return; } o.elevenVoice = ev; o.elevenName = en; } if (m === 'ai' && full) { if (cb && cb.checked) o.useConnected = true; else { o.key = $('#vz-k', kb).value.trim(); if (!o.key) { toast('Cole a chave primeiro.'); $('#vz-k', kb).focus(); return; } } } vozCb = d => { if (d.error) toast(d.error); else then(); }; N.post(o); };
+    openSheet({ title: 'Voz dos vídeos', node: box, actions: [{ label: 'Salvar', kind: 'primary', keep: true, onClick: () => save(() => { closeSheet(); toast('Voz salva'); if (after) setTimeout(after, 250); }) }, { label: 'Ouvir exemplo', icon: 'play', keep: true, onClick: () => save(() => { toast('Preparando…'); vozTest = 'teste'; const t = 'Todo dia, ele recebia uma carta. E quem escrevia... era ele mesmo!'; if (voz.mode === 'eleven') N.post({ a: 'aiTts', id: 'teste', engine: 'eleven', voice: voz.elevenVoice, text: '[excited] Oi! Esta vai ser a voz do seu próximo vídeo.' }); else if (voz.mode === 'ai') N.post({ a: 'aiTts', id: 'teste', text: t, voice: voz.narrator, style: 'energetic viral storyteller, fast-paced, curious and suspenseful' }); else N.post({ a: 'tts', id: 'teste', text: t, rate: 1, pitch: 1 }); }) }] });
   }
   function playTest(b64) { vozTest = null; if (!b64) { toast('Este celular não tem voz em português instalada.'); return; } const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); const a = new Audio(URL.createObjectURL(new Blob([u], { type: 'audio/wav' }))); a.onended = () => URL.revokeObjectURL(a.src); a.play().catch(() => toast('Não consegui tocar.')); }
 
@@ -490,6 +501,7 @@
         else if (p.text.trim()) col.appendChild(mdNode(p.text));
       });
       else if (b.kind === 'tool') { const t = toolNode(b); if (open[ti++] && b.output) t.classList.add('open'); col.appendChild(t); }
+      else if (b.kind === 'audio' && !m.streaming) col.appendChild(audioCard(b));
       else if (b.kind === 'app' && !m.streaming) col.appendChild(appCard(b));
       else if (b.kind === 'error') col.appendChild(errNode(b));
     });
@@ -729,7 +741,8 @@
     ['Como transformar em APK?', 'Toque em Criar APK no cartão do jogo ou site, escolha nome e ícone e instale ou envie para alguém. Quando você mudar o jogo e criar de novo, a versão nova instala por cima da antiga. Se desinstalar o Sasa AI, os próximos APKs não atualizam os antigos.'],
     ['Como colocar na internet?', 'Toque em Publicar no cartão. O app envia para o seu GitHub e devolve um link que qualquer pessoa abre, de graça. Para mandar o projeto inteiro, abra Projetos e arquivos e toque em Enviar para o GitHub.'],
     ['Como fazer um vídeo bom?', 'Conte a história com detalhes: quem são os personagens, onde acontece, qual é o problema e como termina. Depois peça ajustes, como “deixe o final mais engraçado”.'],
-    ['Como deixar a voz melhor?', 'Em Configurações, abra Voz dos vídeos e escolha De IA. Precisa de uma chave do Google AI Studio, que tem plano grátis. Ou toque em Editar falas no vídeo e grave com a sua própria voz.'],
+    ['Como deixar a voz melhor?', 'Em Configurações, abra Voz dos vídeos e escolha Google ou ElevenLabs. As duas precisam de uma chave e têm plano grátis. Ou toque em Editar falas no vídeo e grave com a sua própria voz.'],
+    ['O que são Conexões?', 'São contas suas que a IA pode usar, como Notion, GitHub, Zapier e ElevenLabs. Abra o menu, toque em Conexões e escolha o serviço. Depois é só citar o nome dele no pedido. A IA começa podendo apenas consultar; você libera alterações se quiser.'],
     ['Como mudar uma fala do vídeo?', 'Toque em Editar falas, mude o texto e toque em Gravar vídeo de novo. Não gasta mensagens da IA.'],
     ['Dá para falar em vez de digitar?', 'Sim. Toque no microfone ao lado do botão de enviar e fale. O texto aparece no campo para você conferir e enviar. Toque de novo para parar. Quem transcreve é o serviço de voz do seu celular, que costuma ser o do Google.'],
     ['O vídeo saiu sem voz', 'Instale a voz em português: no Android, procure por “conversão de texto em voz” nas configurações e baixe Português (Brasil). Depois peça o vídeo de novo.'],
@@ -835,6 +848,7 @@
       case 'help': go('help'); break;
       case 'about': aboutSheet(); break;
       case 'skills': go('skills'); break;
+      case 'conns': go('conns'); break;
       case 'update': updateSheet(); break;
       case 'addPack': go('skills'); addSheet(); break;
       case 'donate': go('donate'); break;
@@ -899,6 +913,7 @@
     if (name === 'help') renderHelp();
     if (name === 'donate') renderDonate();
     if (name === 'skills') { renderSkills(); N.post({ a: 'skills' }); }
+    if (name === 'conns') { Conn.render(); N.post({ a: 'conns' }); }
     closeSidebar();
     const v = $('#v-' + name + ' .scroll'); if (v && name !== 'chat') v.scrollTop = 0;
   }
@@ -943,6 +958,7 @@
     },
     models(d) { catBusy = false; if (d.error) catErr = d.error; else { cat = d; catErr = ''; if (d.default) S.model = d.default; } if (drawModels) drawModels(); renderChrome(); },
     games(l) { Studio.games(l); }, apkInfo(d) { Studio.apkInfo(d); }, apkDone(d) { Studio.apkDone(d); }, apkInstalled() { toast('Instalado. O ícone já está no celular.'); closeSheet(); },
+    conns(d) { const had = Conn.has('elevenlabs'); Conn.set(d); if (had !== Conn.has('elevenlabs')) { Conn.forget(); vozTxt(); } }, connDone(d) { Conn.done(d); }, elevenVoices(d) { Conn.gotVoices(d); },
     ghInfo(d) { Studio.ghInfo(d); }, ghConnected(d) { Studio.ghConnected(d); }, ghStep(d) { Studio.ghStep(d); }, ghDone(d) { Studio.ghDone(d); },
     heard(t, final) { Ditado.heard(t, final); }, heardEnd(err) { Ditado.ended(err); },
     adminClosed() { askModels(false); },
@@ -961,7 +977,7 @@ skillDone(d) { if (d.error) toast(d.error); else { closeSheet(); toast('Habilida
     shareApp(conv, path) { toast('Preparando o arquivo…'); N.post({ a: 'appShare', conv, path }); },
     tts(id, b64) { if (id === 'teste') playTest(b64); else window.Video.tts(id, b64); },
     aiTts(id, d) { if (id !== 'teste') { window.Video.aiTts(id, d); return; } if (d.error) { vozTest = null; toast(d.error); } else playTest(d.data); },
-    voice(d) { voz = d; const v = $('#voz-s'); if (v) v.textContent = d.mode === 'ai' && d.hasKey ? 'De IA, narrador ' + ((NARR.find(x => x[0] === d.narrator) || [])[1] || '').toLowerCase() : 'Do celular'; const f = vozCb; vozCb = null; if (f) f(d); },
+    voice(d) { voz = d; vozTxt(); const f = vozCb; vozCb = null; if (f) f(d); },
     rec(d) { window.Video.rec(d); },
     stat(conv, path, size, x) { window.Video.stat(conv, path, size, x); },
     videoSaved(conv, path, err) { window.Video.saved(conv, path, err); if (view === 'projects') lsDir(fs.path); },

@@ -28,14 +28,15 @@ object Voz {
 
     /** O que a interface pode saber: nunca a chave. */
     fun state(ctx: Context): Map<String, Any?> = mapOf("mode" to prefs(ctx).getString("voice_mode", "phone"), "narrator" to prefs(ctx).getString("voice_narrator", "Puck"),
-        "hasKey" to key(ctx).isNotEmpty(), "connected" to fccKey(ctx).isNotEmpty())
+        "hasKey" to key(ctx).isNotEmpty(), "connected" to fccKey(ctx).isNotEmpty(), "elevenVoice" to prefs(ctx).getString("eleven_voice", ""), "elevenName" to prefs(ctx).getString("eleven_name", ""))
 
     fun set(ctx: Context, m: Map<String, Any?>): String? {
         val e = prefs(ctx).edit()
         (m["key"] as? String)?.trim()?.let { k -> if (k.isNotEmpty() && keyIn(k) != k) return "Essa chave parece incompleta. Copie de novo."; e.putString("voice_key", k) }
         (m["useConnected"] as? Boolean)?.let { e.putBoolean("voice_fcc", it) }
         (m["narrator"] as? String)?.takeIf { it.matches(Regex("[A-Za-z]{3,20}")) }?.let { e.putString("voice_narrator", it) }
-        (m["mode"] as? String)?.takeIf { it == "phone" || it == "ai" }?.let { e.putString("voice_mode", it) }
+        (m["elevenVoice"] as? String)?.takeIf { it.matches(Regex("[A-Za-z0-9]{8,40}")) }?.let { e.putString("eleven_voice", it).putString("eleven_name", (m["elevenName"] as? String).orEmpty().take(30)) }
+        (m["mode"] as? String)?.takeIf { it == "phone" || it == "ai" || it == "eleven" }?.let { e.putString("voice_mode", it) }
         e.commit(); return null
     }
 

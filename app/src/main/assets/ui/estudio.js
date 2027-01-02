@@ -120,5 +120,5 @@ window.Estudio = function (H) {
     if (b && /\b(publi(ca|que|car)|coloca|bota|p[oõ]e)\b.{0,24}\b(na internet|no ar|online)\b|^publi(ca|que|car)( (o|esse|este) (jogo|site))?[.!]?$/i.test(text)) { publish(c, b.detail, b.name, true); return true; }
     return false;
   }
-  return { renderHome, load: () => N.post({ a: 'games' }), games(l) { games = l; H.trilha().jogos(l); if (H.home()) renderHome(); }, apk, apkInfo, apkDone, publish, ghInfo, ghConnected, ghStep, ghDone, account, shortcut, bases: BASES.map(b => b[0]) };
+  return { renderHome, load: () => N.post({ a: 'games' }), games(l) { games = l; H.trilha().jogos(l); if (H.home()) renderHome(); }, apk, apkInfo, apkDone, publish, ghInfo, ghConnected, ghStep, ghDone, account, connect, shortcut, bases: BASES.map(b => b[0]) };
 };

@@ -89,7 +89,7 @@
     for (let k = 1; k < n; k++) for (let j = k; j <= M; j++) for (let i = k - 1; i < j; i++) { const c = D[k - 1][i] + cost(k, i, j); if (c < D[k][j]) { D[k][j] = c; W[k][j] = i; } } if (D[n - 1][M] / n > 1.1) return null;
     const out = new Array(n); let j = M; for (let k = n - 1; k >= 0; k--) { const i = k ? W[k][j] : -1; out[k] = x.slice(s0(i) * B, e0(j) * B); j = i; } return out;
   }
-  const ask = (text, voice, style) => new Promise((ok, no) => { const id = 'a' + (++ttsId), z = setTimeout(() => { waitAi.delete(id); no(new Error('A voz de IA demorou demais.')); }, 200000); waitAi.set(id, d => { clearTimeout(z); waitAi.delete(id); if (d.error) { const e = new Error(d.error); e.wait = d.wait || 0; no(e); } else ok(d.data); }); H.N.post({ a: 'aiTts', id, text, voice, style }); });
+  const ask = (text, voice, style, engine) => new Promise((ok, no) => { const id = 'a' + (++ttsId), z = setTimeout(() => { waitAi.delete(id); no(new Error('A voz de IA demorou demais.')); }, 200000); waitAi.set(id, d => { clearTimeout(z); waitAi.delete(id); if (d.error) { const e = new Error(d.error); e.wait = d.wait || 0; no(e); } else ok(d.data); }); H.N.post({ a: 'aiTts', id, text, voice, style, engine }); });
   async function askWait(t, v, s, tick) { for (let n = 0; ; n++) try { return await oneAudio(bytes(await ask(t, v, s))); } catch (e) { if (!e.wait || n > 2) throw e; for (let k = e.wait; k > 0; k--) { tick('O Google pediu uma pausa: ' + k + ' s'); await new Promise(r => setTimeout(r, 1000)); } } }
   const faster = (x, k) => { if (k === 1) return x; const y = new Float32Array(Math.floor(x.length / k)); for (let i = 0; i < y.length; i++) { const p = i * k, a = p | 0; y[i] = x[a] + ((x[a + 1] || 0) - x[a]) * (p - a); } return y; };
   const dot = t => t.trim() + (/[.!?…]$/.test(t.trim()) ? '' : '.');
@@ -98,12 +98,23 @@
     for (const g of G) { if (!live()) return; tick('Criando as vozes… ' + (++n) + '/' + G.length); const T = g.at.map(i => dot(say[i].text)); let parts = null; const x = await askWait(T.join(' <long pause>\n'), g.voice, g.style, tick); if (!x) throw new Error('O áudio da IA veio com defeito.'); parts = cut(x, T); if (!parts) { parts = []; for (let k = 0; k < T.length; k++) { if (!live()) return; tick('Criando as vozes… ' + n + '/' + G.length + ' (' + (k + 1) + ')'); parts.push(await askWait(T[k], g.voice, g.style, tick)); } } g.at.forEach((i, k) => { const y = tidy(parts[k]); out[i] = y && faster(y, g.up); }); }
   }
   const same = t => plain(t).toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+  /* ElevenLabs: uma fala por vez, com a emoção marcada no texto; cada personagem ganha outra voz da conta */
+  const TAG = { angry: 'angry', cry: 'crying', sad: 'sad', joy: 'excited', happy: 'happy', love: 'warmly', surprised: 'surprised', scared: 'scared', worried: 'worried', confused: 'confused', sleepy: 'sleepy', smug: 'mischievously', shy: 'shyly' };
+  function castEleven(say, narr, list) {
+    const C = new Map([['', narr]]), used = new Set([narr]), me = list.find(v => v.id === narr), std = !me || me.std, pool = list.filter(v => (std ? v.std : true)); say.forEach(q => { const id = q.who || ''; if (C.has(id)) return; const old = q.age === 'old', young = /kid|baby|pet/.test(q.age), g = pool.filter(v => v.fem === !!q.fem), L = [...g.filter(v => old ? /old/.test(v.age) && !/middle/.test(v.age) : young ? /young/.test(v.age) : !/^old$/.test(v.age)), ...g, ...pool], v = L.find(x => !used.has(x.id)) || L[0]; if (v) { used.add(v.id); C.set(id, v.id); } else C.set(id, narr); });
+    return say.map(q => ({ voice: C.get(q.who || ''), text: (TAG[q.emotion] ? '[' + TAG[q.emotion] + '] ' : '') + dot(plain(q.text)), up: q.age === 'baby' || q.age === 'pet' ? 1.2 : q.age === 'kid' ? 1.12 : 1 }));
+  }
+  async function elevenVoices(say, out, tick, live) {
+    const d = await new Promise(ok => H.elevenList(ok)); if (d.error) throw new Error(d.error); const L = castEleven(say, H.voice().elevenVoice, d.list), todo = say.map((q, i) => i).filter(i => !out[i]);
+    for (const [n, i] of todo.entries()) { if (!live()) return; tick('Gravando com a ElevenLabs… ' + (n + 1) + '/' + todo.length); const x = await oneAudio(bytes(await ask(L[i].text, L[i].voice, '', 'eleven'))); if (!x) throw new Error('O áudio da ElevenLabs veio com defeito.'); const y = tidy(x); out[i] = y && faster(y, L[i].up); }
+  }
   async function voices(j, say, tick, live) {
     const out = new Array(say.length).fill(null); for (let i = 0; i < say.length; i++) if (j.rec && j.rec[say[i].key]) { try { out[i] = tidy(await oneAudio(await (await wsBlob(j.conv, recPath(j, say[i].key))).arrayBuffer())); } catch (e) { /* usa a outra voz */ } }
     /* falas que a pessoa já gravou em outra versão deste vídeo */
     for (let i = 0; i < say.length; i++) if (!out[i] && j.lib) { const p = j.lib[same(say[i].text)]; if (p) try { out[i] = tidy(await oneAudio(await (await wsBlob(j.conv, p)).arrayBuffer())); } catch (e) { /* segue com a outra voz */ } }
     j.voz = out.some(Boolean) ? 'mic' : 'phone'; const V = H.voice();
-    if (V.mode === 'ai' && V.hasKey && out.some(v => !v)) { const mine = out.slice(); try { await aiVoices(say, out, tick, live); j.voz = 'ai'; } catch (e) { for (let i = 0; i < out.length; i++) out[i] = mine[i]; H.toast(e.message + ' Usei a voz do celular.'); } }
+    if (H.elevenOn() && out.some(v => !v)) { try { await elevenVoices(say, out, tick, live); j.voz = 'ai'; } catch (e) { H.toast(e.message + ' Completei com a voz do celular.'); } }
+    else if (V.mode === 'ai' && V.hasKey && out.some(v => !v)) { const mine = out.slice(); try { await aiVoices(say, out, tick, live); j.voz = 'ai'; } catch (e) { for (let i = 0; i < out.length; i++) out[i] = mine[i]; H.toast(e.message + ' Usei a voz do celular.'); } }
     for (let i = 0; i < say.length; i++) if (!out[i] && live()) { tick('Gravando as vozes… ' + (i + 1) + '/' + say.length); const p = await speak(say[i]); out[i] = p; } return out.map(p => (p ? new Float32Array(p) : null));
   }
   const recPath = (j, k) => j.path.replace(/\.mp4$/, '-voz/' + k + '.wav');
@@ -113,7 +124,7 @@
   let ed = null;
   async function edit(j) {
     if (j.st === 'run' || j.st === 'wait') { H.toast('Espere a gravação terminar.'); return; } let L; try { L = await linesOf(j); } catch (e) { H.toast(e.message); return; } if (!L.length) { H.toast('Este vídeo não tem falas.'); return; }
-    const box = H.el('div', 'falas'), V = H.voice(), top = H.el('button', 'row vz', H.ic('mic') + '<span class="rt"><b>' + (V.mode === 'ai' && V.hasKey ? 'Voz de IA' : 'Voz do celular') + '</b><small>Toque para trocar a voz</small></span>' + H.ic('next', 'dim')); top.type = 'button'; top.addEventListener('click', () => { keep(); H.voiceSheet(() => edit(j)); }); box.appendChild(top); ed = { j, rows: {}, on: null };
+    const box = H.el('div', 'falas'), V = H.voice(), top = H.el('button', 'row vz', H.ic('mic') + '<span class="rt"><b>' + (H.elevenOn() ? 'Voz da ElevenLabs' : V.mode === 'ai' && V.hasKey ? 'Voz de IA' : 'Voz do celular') + '</b><small>Toque para trocar a voz</small></span>' + H.ic('next', 'dim')); top.type = 'button'; top.addEventListener('click', () => { keep(); H.voiceSheet(() => edit(j)); }); box.appendChild(top); ed = { j, rows: {}, on: null };
     const rows = ed.rows; let was = null; const keep = () => { const m = {}, all = {}; L.forEach(q => { const t = rows[q.key].ta.value.trim(); all[q.key] = { who: q.who || 'Narrador', de: plain(q.orig), para: t }; if (t !== plain(q.orig)) m[q.key] = t; }); j.lines = m; const now = JSON.stringify([all, j.rec]); if (now === was) return; was = now; H.N.post({ a: 'videoEdit', conv: j.conv, path: j.path, lines: m, all }); };
     L.forEach(q => { const r = H.el('div', 'fala', '<label>' + H.esc(q.who || 'Narrador') + '</label>'), ta = H.el('textarea', 'field'), b = H.el('div', 'btns'); ta.rows = 2; ta.maxLength = 600; ta.setAttribute('aria-label', 'Fala de ' + (q.who || 'Narrador')); ta.value = j.lines && j.lines[q.key] != null ? j.lines[q.key] : plain(q.orig); r.append(ta, b); box.appendChild(r); ed.rows[q.key] = { ta, b }; drawRec(q.key); }); ed.keep = keep;
     H.openSheet({ title: 'Editar vídeo', node: box, onClose: () => { if (ed && ed.on) H.N.post({ a: 'recStop' }); keep(); }, actions: [{ label: 'Gravar vídeo de novo', kind: 'primary', icon: 'film', onClick: () => { if (ed.on) H.N.post({ a: 'recStop' }); keep(); setTimeout(() => start(j), ed.on ? 700 : 0); } }] });
@@ -189,7 +200,7 @@
     /* resposta acabou agora: grava sozinho */
     auto(conv, m) { let n = 0; (m.blocks || []).forEach(b => b.kind === 'text' && split(b.text || '').forEach(p => { if (p.code != null) { const j = jobOf(conv, m.id, n++, p.code); if (p.closed && (j.st === 'ask' || j.st === 'none')) { j.auto = true; start(j); } } })); },
     tts(id, b64) { const f = waitTts.get(id); if (f) f(b64); },
-aiTts(id, d) { const f = waitAi.get(id); if (f) f(d); }, _test: { cut, tidy, castVoices },
+aiTts(id, d) { const f = waitAi.get(id); if (f) f(d); }, _test: { cut, tidy, castVoices, castEleven },
     rec(d) { if (d.error) H.toast(d.error); if (!ed) return; const was = ed.on; ed.on = d.state === 'on' ? d.key : null; if (was) drawRec(was); drawRec(d.key); },
     stat(conv, path, size, x) { const j = jobs.get(conv + '|' + path); if (!j) return; if (x) { j.rec = x.rec || {}; j.lib = {}; (x.lib || []).forEach(q => { const k = same(q.t); if (k) j.lib[k] = q.p; }); j.lines = j.lines || x.lines || {}; if (ed && ed.j === j && ed.keep) { Object.keys(ed.rows).forEach(drawRec); ed.keep(); } } if (j.st === 'ask') set(j, size > 0 ? 'saved' : 'none'); },
     saved(conv, path, err) { const j = jobs.get(conv + '|' + path); if (err) H.toast('O vídeo não foi salvo: ' + err); else if (j) set(j, j.st, { kept: true }); },

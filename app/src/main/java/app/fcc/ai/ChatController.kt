@@ -52,6 +52,10 @@ class ChatController(private val ctx: Context, private val host: Host) {
     private val modelPool = Executors.newSingleThreadExecutor()
     private val filePool = Executors.newSingleThreadExecutor()
     private val voicePool = Executors.newFixedThreadPool(2)
+    private val linkPool = Executors.newCachedThreadPool()
+    private val eleven = Eleven(File(ctx.filesDir, "vozes"))
+    private val conex = Conexoes(File(ctx.filesDir, "conexoes.json"), { prefs.getString("gh_token", "").orEmpty() }, { u -> ui.post { host.openUrl(u) } }, { pushConns() }) { _, conv, m ->
+        if (store.find(conv) == null) throw Eleven.Falha("Conversa não encontrada."); eleven.mcp(m, elevenKey(), prefs.getString("eleven_voice", "").orEmpty(), Workspace.dir(ctx, conv).apply { mkdirs() }) }
     private val lastSyncAt = HashMap<String, Long>()
     private val notices = ArrayList<Map<String, Any?>>()
     private var busy: Map<String, Any?>? = null
@@ -136,7 +140,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
             "videoPart" -> filePool.execute { videoPart(m) }
             "videoExport" -> {
                 val f = resolveIn(m["conv"] as? String ?: "", m["path"] as? String ?: "")
-                if (f != null && f.isFile && f.name.endsWith(".mp4", true)) host.exportVideo(f, m["share"] == true) else toast("Não encontrei o arquivo do vídeo.")
+                if (f != null && f.isFile && (f.name.endsWith(".mp4", true) || f.name.endsWith(".mp3", true))) host.exportVideo(f, m["share"] == true) else toast("Não encontrei o arquivo.")
             }
             "appOpen" -> openObra(m["conv"] as? String ?: "", m["path"] as? String ?: "")
             "appTest" -> host.testObra(m["conv"] as? String ?: "", m["path"] as? String ?: "")
@@ -151,6 +155,13 @@ class ChatController(private val ctx: Context, private val host: Host) {
             "apkShare" -> lastApk?.takeIf { it.isFile }?.let { host.exportVideo(it, true) } ?: toast("Crie o APK de novo.")
             "ghInfo" -> filePool.execute { ghInfo(m) }
             "ghToken" -> modelPool.execute { ghToken((m["token"] as? String).orEmpty().trim()) }
+            "conns" -> filePool.execute { pushConns() }
+            "connLink" -> linkPool.execute { link((m["id"] as? String).orEmpty()) { id -> conex.link(id, (m["key"] as? String).orEmpty()) { k -> val n = eleven.voices(k).size; eleven.credits(k)?.let { "$it créditos restantes" } ?: "$n vozes disponíveis" }; id } }
+            "connCustom" -> linkPool.execute { link("") { conex.custom((m["name"] as? String).orEmpty(), (m["url"] as? String).orEmpty(), (m["key"] as? String).orEmpty().trim()) } }
+            "connSet" -> filePool.execute { conex.option((m["id"] as? String).orEmpty(), (m["k"] as? String).orEmpty(), m["v"] == true) }
+            "connDrop" -> filePool.execute { conex.drop((m["id"] as? String).orEmpty()); if (m["id"] == "elevenlabs") pushVoice(null) }
+            "connCancel" -> conex.cancel()
+            "elevenVoices" -> voicePool.execute { say("elevenVoices", try { val k = elevenKey(); val l = eleven.voices(k); val cr = eleven.credits(k); if (cr != null) conex.info("elevenlabs", "$cr créditos restantes"); mapOf("list" to l, "credits" to cr) } catch (e: Exception) { mapOf("error" to e.message) }) }
             "ghOut" -> { prefs.edit().remove("gh_token").remove("gh_user").apply(); pushState() }
             "ghSend" -> modelPool.execute { ghSend(m) }
             "skills" -> filePool.execute { pushSkills() }
@@ -342,14 +353,20 @@ class ChatController(private val ctx: Context, private val host: Host) {
                     // sem isto o Claude Code repetiria a 1ª instrução da conversa mesmo depois de alternar Chat/Code
                     "--system-prompt-snapshot", "off", "--effort", level)
                 val past = msgsOf(c.id).flatMap { x -> x.blocks.filter { it.kind == "app" } }
-                val guide = Prompts.guides(prompt, chat, c.kind == "game", msgsOf(c.id).any { it.role == "assistant" && it.plainText().contains("```video") },
-                    past.any { it.label == "jogo" }, past.any { it.label == "site" }, past.lastOrNull { it.label == "jogo" }?.status == "mundo").joinToString("") { Skills.guide(ctx, it) }
+                val guides = Prompts.guides(prompt, chat, c.kind == "game", msgsOf(c.id).any { it.role == "assistant" && it.plainText().contains("```video") },
+                    past.any { it.label == "jogo" }, past.any { it.label == "site" }, past.lastOrNull { it.label == "jogo" }?.status == "mundo")
+                // conexões citadas no pedido ou nas últimas mensagens; em vídeo, a voz da ElevenLabs entra pelo estúdio
+                val said = msgsOf(c.id).filter { it.role == "user" }.takeLast(4).map { it.plainText().take(3000) } + prompt.take(6000)
+                val linked = conex.wanted(said, if ("criar-video" in guides) setOf("elevenlabs") else emptySet())
+                val guide = guides.joinToString("") { Skills.guide(ctx, it) } + conex.prompt(linked) + conex.missing(prompt.take(3000))
+                val tools = linked.joinToString("") { ",mcp__" + it.id }
+                if (linked.isNotEmpty()) inner += listOf("--mcp-config", conex.config(linked, c.id))
                 Skills.sync(ctx)
                 // Chat: instrução curta e poucas ferramentas = resposta mais rápida e nada é alterado nos arquivos
                 inner += Skills.pluginArgs(ctx)
                 inner += if (chat) listOf("--permission-mode", "default", "--tools", "Read,WebSearch,WebFetch,Skill", "--strict-mcp-config",
-                    "--allowedTools", "WebSearch,WebFetch,Skill", "--system-prompt", Prompts.chat(level) + guide)
-                else listOf("--permission-mode", mode, "--allowedTools", "Skill", "--append-system-prompt", Prompts.code(level) + (if (c.kind == "game") Prompts.GAME else "") + guide)
+                    "--allowedTools", "WebSearch,WebFetch,Skill$tools", "--system-prompt", Prompts.chat(level) + guide)
+                else listOf("--permission-mode", mode, "--allowedTools", "Skill$tools", "--append-system-prompt", Prompts.code(level) + (if (c.kind == "game") Prompts.GAME else "") + guide)
                 // modelo próprio do Chat ou do Code: vai em cada pedido, sem mudar a configuração geral do FCC
                 if (chosen.isNotEmpty()) {
                     val id = "anthropic/$chosen"
@@ -358,6 +375,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
                 c.claudeSession?.let { inner += listOf("--resume", it) }
                 inner += listOf("--", prompt + handEdits(c.id))
                 val guestEnv = arrayListOf("HOST=127.0.0.1", "PORT=${FccServer.port}", "IS_SANDBOX=1")
+                if (linked.isNotEmpty()) guestEnv += listOf("ENABLE_TOOL_SEARCH=false", "MCP_TIMEOUT=30000", "MCP_TOOL_TIMEOUT=200000")
                 val cmd = Proot.args(ctx, listOf("${ws.path}:/workspace"), "/workspace", guestEnv, inner)
                 val env = Proot.env(ctx).associate { it.substringBefore('=') to it.substringAfter('=') }
                 val runner = ClaudeRunner(cmd, env, ctx.filesDir)
@@ -396,6 +414,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
                                 else am.blocks.add(Block("error", text = (stderrTail.ifBlank { "O Claude Code encerrou sem responder (código $exitCode)." })))
                             }
                         }
+                        try { File(ws, "audios").listFiles().orEmpty().filter { it.isFile && it.extension.lowercase() == "mp3" && it.lastModified() >= since }.sortedBy { it.lastModified() }.take(8).let { l -> synchronized(am) { l.forEach { am.blocks.add(Block("audio", name = it.nameWithoutExtension, detail = "audios/" + it.name, status = "ok")) } } } } catch (_: Exception) {}
                         if (!chat) try {
                             val made = Obras.changed(ctx, ws, since)
                             synchronized(am) { made.forEach { am.blocks.add(Block("app", name = it.title, label = if (it.game) "jogo" else "site", detail = it.path, status = if (it.world) "mundo" else "ok")) } }
@@ -687,6 +706,13 @@ class ChatController(private val ctx: Context, private val host: Host) {
             "name" to GitHub.repoName(m.s("name").ifEmpty { store.find(conv)?.name.orEmpty() }), "html" to (path.isNotEmpty() || File(Workspace.dir(ctx, conv), "index.html").isFile)))
     }
 
+    private fun elevenKey(): String = conex.key("elevenlabs").ifEmpty { throw Eleven.Falha("Conecte a ElevenLabs em Conexões.") }
+    private fun pushConns() { say("conns", mapOf("list" to conex.state())) }
+    private fun link(id: String, go: (String) -> String) {
+        val r = try { mapOf("id" to go(id)) } catch (e: Exception) { mapOf("id" to id, "error" to ((e as? Conexoes.Falha)?.message ?: (e as? Eleven.Falha)?.message ?: "Não consegui conectar: ${e.message}")) }
+        pushConns(); say("connDone", r); if (id == "elevenlabs") pushVoice(null)
+    }
+
     private fun ghToken(t: String) {
         val err = try { if (t.length < 20) "Essa chave parece incompleta. Copie de novo." else { val u = GitHub(t).user(); prefs.edit().putString("gh_token", t).putString("gh_user", u).apply(); pushState(); null } }
             catch (e: GitHub.Falha) { if (e.code == 401) "O GitHub não aceitou essa chave. Copie de novo." else e.message } catch (e: Exception) { "Não consegui conectar: ${e.message}" }
@@ -737,9 +763,10 @@ class ChatController(private val ctx: Context, private val host: Host) {
     private fun aiVoice(m: Map<String, Any?>) {
         val id = MiniJson.stringify(m["id"] as? String ?: "")
         val r: Map<String, Any?> = try {
-            val wav = Voz.speak(ctx, (m["text"] as? String ?: "").take(8000), m["voice"] as? String ?: "Puck", (m["style"] as? String ?: "").take(300))
+            val wav = if (m["engine"] == "eleven") eleven.speak(elevenKey(), (m["text"] as? String ?: "").take(3000), m["voice"] as? String ?: "") else Voz.speak(ctx, (m["text"] as? String ?: "").take(8000), m["voice"] as? String ?: "Puck", (m["style"] as? String ?: "").take(300))
             mapOf("data" to android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP))
         } catch (e: Voz.Falha) { mapOf("error" to e.message, "wait" to e.wait) }
+        catch (e: Eleven.Falha) { mapOf("error" to e.message) }
         catch (e: java.net.SocketTimeoutException) { mapOf("error" to "O Google demorou demais para responder.") }
         catch (e: Exception) { mapOf("error" to "Sem internet para a voz de IA.") }
         host.js("FCC.aiTts($id, ${MiniJson.stringify(r)})")

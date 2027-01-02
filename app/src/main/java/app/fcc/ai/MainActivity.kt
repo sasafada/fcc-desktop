@@ -271,7 +271,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
     /** Salva o MP4 na galeria (Filmes/Sasa AI) e sites ou jogos em Downloads/Sasa AI. Android 9 ou anterior: o usuário escolhe onde. */
     override fun exportVideo(file: java.io.File, share: Boolean) {
         val key = "${file.path}:${file.lastModified()}"
-        val mime = when (file.extension.lowercase()) { "html" -> "text/html"; "zip" -> "application/zip"; "apk" -> "application/vnd.android.package-archive"; else -> "video/mp4" }; val video = mime == "video/mp4"
+        val mime = when (file.extension.lowercase()) { "html" -> "text/html"; "zip" -> "application/zip"; "apk" -> "application/vnd.android.package-archive"; "mp3" -> "audio/mpeg"; else -> "video/mp4" }; val video = mime == "video/mp4"
         exported[key]?.let { u -> if (share) { shareVideo(u, mime); return } }
         if (Build.VERSION.SDK_INT < 29) {
             savingVideo = file to share
@@ -293,7 +293,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
                 v.clear(); v.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
                 contentResolver.update(uri, v, null, null)
                 val done: Uri = uri
-                ui.post { exported[key] = done; if (share) shareVideo(done, mime) else Toast.makeText(this, "Salvo na galeria, em Filmes/Sasa AI", Toast.LENGTH_LONG).show() }
+                ui.post { exported[key] = done; if (share) shareVideo(done, mime) else Toast.makeText(this, if (video) "Salvo na galeria, em Filmes/Sasa AI" else "Salvo em Downloads/Sasa AI", Toast.LENGTH_LONG).show() }
             } catch (e: Exception) {
                 uri?.let { try { contentResolver.delete(it, null, null) } catch (_: Exception) {} }
                 ui.post { Toast.makeText(this, "Não foi possível salvar: ${e.message}", Toast.LENGTH_LONG).show() }

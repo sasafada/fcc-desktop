@@ -64,7 +64,7 @@ Apoiar o projeto é opcional. A doação não compra recursos, prioridade nem su
 
 ## 14. Licenças
 
-O código e o visual do Sasa AI são de sasafada. O app usa programas livres, entre eles o Free Claude Code, de Ali Khokhar, sob a licença AGPL-3.0. Se você pedir, o app baixa o Node.js e o Remotion dos sites oficiais; o Remotion tem licença própria, gratuita para pessoas e empresas pequenas (remotion.dev/license). Os avisos ficam em Ajuda, Sobre o app.
+O código e o visual do Sasa AI são de sasafada. O app usa programas livres, entre eles o Free Claude Code, de Ali Khokhar, sob a licença AGPL-3.0. Se você pedir, o app baixa o Node.js e o Remotion dos sites oficiais; o Remotion tem licença própria, gratuita para pessoas e empresas pequenas (remotion.dev/license). Se você ligar uma conexão (como Notion, GitHub, Zapier ou ElevenLabs), a IA acessa essa conta em seu nome; o que ela consulta passa pelo serviço e pelo provedor de IA que você escolheu. As chaves ficam guardadas no seu celular. Os avisos ficam em Ajuda, Sobre o app.
 
 ## 15. Mudanças e contato
 

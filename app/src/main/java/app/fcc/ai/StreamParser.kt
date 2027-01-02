@@ -108,7 +108,7 @@ class StreamParser {
                 "WebSearch" -> "Pesquisando na web" to str("query")
                 "Task", "Agent" -> "Delegando tarefa" to str("description")
                 "TodoWrite" -> "Atualizando lista de tarefas" to ""
-                else -> name to str("file_path", "command", "pattern", "url", "description").take(160)
+                else -> if (name.startsWith("mcp__")) name.split("__", limit = 3).let { p -> ("Usando " + Conexoes.label(p.getOrElse(1) { "" })) to p.getOrElse(2) { "" }.replace(Regex("[_-]+"), " ") } else name to str("file_path", "command", "pattern", "url", "description").take(160)
             }
         }
     }
