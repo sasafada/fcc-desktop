@@ -284,8 +284,10 @@ self.Toon = (function () {
   }
 
   /* ---------- quadro ---------- */
+  /* anda com arranque e freada, sem deslizar na mesma velocidade do começo ao fim */
+  const gait = p => { const a = .14, k = 2 * a * (1 - a); return p < a ? p * p / k : p > 1 - a ? 1 - (1 - p) * (1 - p) / k : (p - a / 2) / (1 - a); };
   function state(a, t, sc, all) {
-    let i = a.steps.length - 1; while (i > 0 && t < a.steps[i].at) i--; const s = a.steps[i], next = a.steps[i + 1], span = s.dur || (next ? next.at - s.at : Math.max(.6, Math.min(sc.dur - s.at, Math.abs(s.x1 - s.x0) * (s.act === 'run' ? 1.5 : 3.2)))), lt = t - s.at, mv = s.x1 !== s.x0, p = mv ? clamp(lt / span) : 1, x = lerp(s.x0, s.x1, s.act === 'run' || s.act === 'walk' ? p : sm(p)), act = mv && p >= 1 ? s.after : s.act; return { s, i, lt, x, act, moving: mv && p < 1, em: s.em };
+    let i = a.steps.length - 1; while (i > 0 && t < a.steps[i].at) i--; const s = a.steps[i], next = a.steps[i + 1], span = s.dur || (next ? next.at - s.at : Math.max(.6, Math.min(sc.dur - s.at, Math.abs(s.x1 - s.x0) * (s.act === 'run' ? 1.5 : 3.2)))), lt = t - s.at, mv = s.x1 !== s.x0, p = mv ? clamp(lt / span) : 1, x = lerp(s.x0, s.x1, s.act === 'run' || s.act === 'walk' ? gait(p) : sm(p)), act = mv && p >= 1 ? s.after : s.act; return { s, i, lt, x, act, moving: mv && p < 1, em: s.em };
   }
   function draw(c, e, sc, t, cam) {
     const { w, h, U } = e, T = sc.toon, N = T.actors.length, tall = h > w, K = (tall ? [.5, .55, .53, .42, .36, .32, .29, .27] : [.7, .76, .74, .68, .62, .56, .5, .46])[N], u = T.u = h * K / 880, gy = T.gy = h * (tall ? .87 : .93), L = 9.5;
