@@ -82,6 +82,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
     private var fake = false         // cópia assinada por outra pessoa
     private var pickingFor: String? = null
     private var installer: android.content.BroadcastReceiver? = null
+    private val installAction = "app.fcc.ai.INSTALOU." + java.util.UUID.randomUUID()    // sorteado: no Android 12 e anteriores outro app poderia imitar o aviso
     private var savingVideo: Pair<java.io.File, Boolean>? = null
     private val exported = HashMap<String, Uri>()
 
@@ -144,6 +145,9 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         controller.onForeground()
         controller.pushState()   // a pessoa pode ter mudado uma permissão fora do app
     }
+
+    /** Tema, idioma ou tamanho da letra mudaram no Android: a tela continua a mesma e a resposta em andamento não se perde. */
+    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); if (!fake) controller.pushState() }
 
     override fun onPause() { adminWeb?.onPause(); obraWeb?.onPause(); super.onPause() }
 
@@ -241,10 +245,11 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
                     else loader.shouldInterceptRequest(request.url)
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val u = request.url
-                    if (u.host == UI_HOST) return false
+                    if (u.host == UI_HOST) return u.toString().substringBefore('#') != UI_URL      // um arquivo criado pela IA (/ws/…) nunca pode tomar o lugar da interface
                     if (u.scheme == "http" || u.scheme == "https") openExternal(u)   // nunca navega para fora da interface
                     return true
                 }
+                override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean { recreate(); return true }   // sem isto o Android fecha o app inteiro
             }
             addJavascriptInterface(Bridge(), "AndroidBridge")
         }
@@ -263,7 +268,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
     private fun workspaceResponse(u: Uri): WebResourceResponse {
         val seg = u.pathSegments                                  // já decodificados: ws, conversa, pastas…, arquivo
         val f = if (seg.size >= 3) controller.workspaceFile(seg[1], seg.drop(2).joinToString("/")) else null
-        return fileResponse(f)
+        // se um dia abrir como página, abre sem script e sem acesso à ponte com o Android
+        return fileResponse(f).apply { responseHeaders = responseHeaders.orEmpty() + mapOf("Content-Security-Policy" to "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:", "X-Content-Type-Options" to "nosniff") }
     }
 
     private fun fileResponse(f: java.io.File?): WebResourceResponse {
@@ -357,7 +363,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
 
     /** Instala o APK criado pelo app. O próprio Android mostra a confirmação e pede a permissão na primeira vez. */
     override fun installApk(file: java.io.File) {
-        val action = "app.fcc.ai.INSTALOU"
+        val action = installAction
         if (installer == null) {
             installer = object : android.content.BroadcastReceiver() {
                 @Suppress("DEPRECATION")
@@ -598,7 +604,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
                 }
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     if (request.url.host == host) return false
-                    if (!testing && request.isForMainFrame && request.url.scheme in setOf("http", "https", "tel", "mailto", "sms", "whatsapp", "geo")) openExternal(request.url)
+                    if (!testing && request.isForMainFrame && request.hasGesture() && request.url.scheme in setOf("http", "https", "tel", "mailto", "sms", "whatsapp", "geo")) openExternal(request.url)
                     return true
                 }
                 override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) { if (!early) view.evaluateJavascript(fiscal, null) }
@@ -694,6 +700,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
             val w = WebView(this).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
                 // O painel abre o login OAuth com window.open(); cada janela vira um WebView invisível
                 // cuja URL http(s) é encaminhada ao navegador (Custom Tabs). Sem isto: tela branca.
                 settings.setSupportMultipleWindows(true)
@@ -705,6 +713,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
                         val u = request.url
                         return if (u.scheme?.startsWith("http") == true && !isLocalHost(u)) { openExternal(u); true } else false
                     }
+                    override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean { dropAdmin(); return true }
                     override fun onPageCommitVisible(view: WebView, url: String?) { view.evaluateJavascript(adminSkin, null) }
                     override fun onPageFinished(view: WebView, url: String?) { if (url?.contains("/admin") == true) view.evaluateJavascript(adminSkin, null) }
                     override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -765,7 +774,10 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
 
     private fun adminTarget() = "http://127.0.0.1:${FccServer.port}/admin$adminView?t=${if (isLight()) "light" else "dark"}"
 
-    private fun loadAdmin() { adminUrl = adminTarget(); adminOk = true; adminWeb?.loadUrl(adminUrl) }
+    private fun loadAdmin() {
+        adminUrl = adminTarget(); adminOk = true; val url = adminUrl
+        CookieManager.getInstance().setCookie("http://127.0.0.1:${FccServer.port}", Porteiro.cookie()) { ui.post { adminWeb?.loadUrl(url) } }
+    }
 
     private fun isLight(): Boolean = when (getSharedPreferences("fcc", Context.MODE_PRIVATE).getString("theme", "auto")) {
         "light" -> true
@@ -778,6 +790,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         fun read(n: String) = Cofre.open(this, "admin/$n").bufferedReader().use { it.readText() }
         "window.__skinCss=${MiniJson.stringify(read("skin.css"))};${read("skin.js")}"
     }
+
+    private fun dropAdmin() { val ov = adminOverlay; val w = adminWeb; adminOverlay = null; adminWeb = null; adminBar = null; adminOk = false; if (ov != null) frame.removeView(ov); w?.destroy() }
 
     private fun closeAdmin() {
         adminOverlay?.visibility = View.GONE

@@ -90,6 +90,13 @@ object Workspace {
         dir(ctx, id).mkdirs()
     }
 
+    /** Apaga o que o Claude Code guardou da conversa (histórico e versões de arquivos), que fica fora da pasta de trabalho. */
+    fun forgetSession(ctx: Context, session: String?) {
+        if (session == null || !session.matches(Regex("[0-9a-f-]{36}"))) return
+        File(Proot.rootfs(ctx), "root/.claude").walkTopDown().maxDepth(3).onEnter { it.name !in setOf("plugins", "fcc-plugins", "skills") }
+            .filter { it.name.startsWith(session) }.toList().forEach { it.deleteRecursively() }
+    }
+
     fun deleteAll(ctx: Context, id: String) {
         File(ctx.filesDir, "workspaces/$id").deleteRecursively()
         File(meta(ctx, id), "$id.state").delete()

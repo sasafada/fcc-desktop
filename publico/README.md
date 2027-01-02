@@ -11,4 +11,4 @@ O código do aplicativo é fechado. © 2026 sasafada.
 
 ## Software livre usado
 
-O app traz o [Free Claude Code](https://github.com/Alishahryar1/free-claude-code), © 2026 Ali Khokhar, sob a licença AGPL-3.0, sem garantia. Ele é instalado na versão mais recente publicada pelo autor, com uma modificação. A pasta `fcc` tem essa modificação (`patch_fcc.py`), o roteiro que instala e prepara o programa (`prepare_assets.sh`) e o texto da licença. Os dois arquivos seguem a mesma AGPL-3.0.
+O app traz o [Free Claude Code](https://github.com/Alishahryar1/free-claude-code), © 2026 Ali Khokhar, sob a licença AGPL-3.0, sem garantia. Ele é instalado na versão 6.20.3, com duas modificações: a escolha do tipo de login no painel (`patch_fcc.py`) e a senha que impede outros apps do celular de usar o servidor local (`sasa-servidor.py`). Elas estão na pasta `fcc`, junto do roteiro que instala e prepara o programa (`prepare_assets.sh`) e do texto da licença. Esses três arquivos seguem a mesma AGPL-3.0.

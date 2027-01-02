@@ -78,9 +78,17 @@ CH apt-get update
 CH apt-get install -y --no-install-recommends ca-certificates curl bash git ripgrep procps \
    xz-utils unzip less nano locales openssh-client
 
-# Instalador OFICIAL do FCC, na versão mais recente, com as perguntas removidas:
+# Claude Code e FCC em versões fixas: são as testadas no app. Para atualizar, troque os números, gere o APK e teste no celular.
+CLAUDE_VER="2.1.358"
+curl -fsSL https://claude.ai/install.sh -o "$WORK/claude.sh"
+sudo cp "$WORK/claude.sh" "$R/tmp/claude.sh"
+CH bash /tmp/claude.sh "$CLAUDE_VER"
+GOT="$(CH claude --version)"; echo "== Claude Code: $GOT"
+case "$GOT" in "$CLAUDE_VER"*) ;; *) echo "ERRO: esperava o Claude Code $CLAUDE_VER"; exit 1;; esac
+
+# Instalador OFICIAL do FCC, com as perguntas removidas:
 # somente Claude Code (fcc-claude) = sim; todos os outros agentes = não.
-VER="$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/Alishahryar1/free-claude-code/releases/latest | sed 's#.*/tag/v##')"
+VER="6.20.3"
 echo "== FCC versão: $VER"
 curl -fsSL "https://raw.githubusercontent.com/Alishahryar1/free-claude-code/v$VER/scripts/install.sh" -o "$WORK/install.sh"
 sed -i -E 's/^install_(codex|pi|opencode|hermes|dsh|grok|muse|aider|agy|cline)=1$/install_\1=0/' "$WORK/install.sh"

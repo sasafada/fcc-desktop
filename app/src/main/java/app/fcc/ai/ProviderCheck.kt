@@ -1,8 +1,5 @@
 package app.fcc.ai
 
-import java.net.HttpURLConnection
-import java.net.URL
-
 /**
  * Verificação rápida ANTES de gerar uma resposta: o provedor do modelo padrão do FCC está configurado?
  * Sem isso o Claude Code tenta 10 vezes (erro 503) em silêncio. Se não der para consultar, não bloqueia.
@@ -12,7 +9,7 @@ object ProviderCheck {
 
     /** Lê a configuração do FCC Server (somente local). */
     fun check(port: Int, chosen: String = ""): Result = try {
-        val c = URL("http://127.0.0.1:$port/admin/api/config").openConnection() as HttpURLConnection
+        val c = Porteiro.open(port, "/admin/api/config")
         c.connectTimeout = 2500; c.readTimeout = 5000
         val body = try { if (c.responseCode == 200) c.inputStream.bufferedReader().readText() else "" } finally { c.disconnect() }
         if (body.isEmpty()) Result(true) else evaluate(body, chosen)

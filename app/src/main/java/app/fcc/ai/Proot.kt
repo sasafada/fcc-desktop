@@ -30,6 +30,7 @@ object Proot {
             ctx.assets.open("$name.sh").use { i -> dst.outputStream().use { o -> i.copyTo(o) } }
             dst.setExecutable(true, false)
         }
+        ctx.assets.open("sasa-servidor.py").use { i -> File(root, "usr/local/bin/sasa-servidor").outputStream().use { o -> i.copyTo(o) } }
     }
 
     fun env(ctx: Context): Array<String> {

@@ -21,15 +21,24 @@ data class Conversation(
 /** Persistência simples (JSON em filesDir) das conversas e de qual está ativa. */
 class ConversationStore(private val ctx: Context) {
     private val file = File(ctx.filesDir, "conversations.json")
-    val items = ArrayList<Conversation>()
+    val items = java.util.concurrent.CopyOnWriteArrayList<Conversation>()
     var activeId: String = ""
 
     init { load() }
 
+    private val spare = File(ctx.filesDir, "conversations.json.bak")
+
+    /** Se o arquivo estragar (bateria acabou no meio da gravação), volta a cópia anterior em vez de perder a lista. */
     private fun load() {
+        read(file); if (items.isEmpty()) read(spare)
+        if (items.isEmpty()) { items.add(newConversation("Conversa 1")); activeId = items[0].id; save() }
+        if (items.none { it.id == activeId }) activeId = items[0].id
+    }
+
+    private fun read(from: File) {
         try {
-            if (file.exists()) {
-                val j = JSONObject(file.readText())
+            if (from.exists()) {
+                val j = JSONObject(from.readText())
                 activeId = j.optString("active", "")
                 val arr = j.optJSONArray("items") ?: JSONArray()
                 for (i in 0 until arr.length()) {
@@ -45,8 +54,6 @@ class ConversationStore(private val ctx: Context) {
                 }
             }
         } catch (_: Exception) { items.clear() }
-        if (items.isEmpty()) { items.add(newConversation("Conversa 1")); activeId = items[0].id; save() }
-        if (items.none { it.id == activeId }) activeId = items[0].id
     }
 
     private fun newConversation(name: String) = Conversation(UUID.randomUUID().toString(), name, null, System.currentTimeMillis())
@@ -68,7 +75,7 @@ class ConversationStore(private val ctx: Context) {
 
     fun setActive(id: String) { activeId = id; save() }
 
-    fun save() {
+    @Synchronized fun save() {
         val arr = JSONArray()
         items.forEach {
             arr.put(JSONObject().put("id", it.id).put("name", it.name)
@@ -77,7 +84,8 @@ class ConversationStore(private val ctx: Context) {
                 .put("session", it.claudeSession ?: JSONObject.NULL).put("kind", it.kind))
         }
         val tmp = File(ctx.filesDir, "conversations.json.tmp")
-        tmp.writeText(JSONObject().put("active", activeId).put("items", arr).toString())
+        java.io.FileOutputStream(tmp).use { it.write(JSONObject().put("active", activeId).put("items", arr).toString().toByteArray()); it.fd.sync() }
+        if (file.length() > 2) try { file.copyTo(spare, true) } catch (_: Exception) {}
         tmp.renameTo(file)
     }
 }

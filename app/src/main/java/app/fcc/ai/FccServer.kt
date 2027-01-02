@@ -2,14 +2,12 @@ package app.fcc.ai
 
 import android.content.Context
 import java.io.File
-import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.net.URL
 
 /**
  * UM único FCC Server para o app inteiro (as conversas só se conectam a ele).
- *  - reaproveita um servidor já saudável (nunca sobe um segundo);
+ *  - reaproveita um servidor já saudável, se provar que é o nosso (ver Porteiro.kt);
  *  - escolhe porta livre entre 8082 e 8090 e só escuta em 127.0.0.1;
  *  - vigia o processo e o reinicia se cair (com limite de tentativas);
  *  - encerra apenas o processo que ELE mesmo iniciou (sem pkill).
@@ -44,12 +42,18 @@ object FccServer {
 
     /** Reinicia somente o servidor iniciado por este app. */
     fun restart(ctx: Context) {
+        val old = worker; val p = process
         stop()
-        Thread { try { Thread.sleep(1500) } catch (_: InterruptedException) {}; ensure(ctx) }.start()
+        Thread {
+            // espera o vigia antigo sair: com ele ainda vivo, ensure() não faria nada e o servidor ficaria desligado
+            try { old?.join(15_000); p?.waitFor(6, java.util.concurrent.TimeUnit.SECONDS) } catch (_: InterruptedException) {}
+            ensure(ctx)
+        }.start()
     }
 
     fun stop() {
         wanted = false
+        worker?.interrupt()
         val p = process
         process = null
         if (p != null) {
@@ -63,6 +67,7 @@ object FccServer {
 
     // ------------------------------------------------------------------ supervisão
     private fun supervise(ctx: Context) {
+        try { Porteiro.prepare(ctx) } catch (e: Exception) { lastError = "Não foi possível preparar o servidor: ${e.message}"; set(State.FAILED, lastError); return }
         var failures = 0
         var windowStart = System.currentTimeMillis()
         while (wanted) {
@@ -80,6 +85,7 @@ object FccServer {
             val proc = try { launch(ctx, free) } catch (e: Exception) {
                 lastError = "Não foi possível iniciar o servidor: ${e.message}"; set(State.FAILED, lastError); return
             }
+            if (!wanted) { proc.destroy(); return }
             process = proc
             set(State.STARTING, "iniciando na porta $free…")
             val t0 = System.currentTimeMillis()
@@ -123,7 +129,8 @@ object FccServer {
         Proot.prepareRootfs(ctx)
         val log = logFile(ctx)
         if (log.exists() && log.length() > 1_000_000) log.delete()
-        val cmd = Proot.args(ctx, emptyList(), "/root", listOf("HOST=127.0.0.1", "PORT=$p"), listOf("/root/.local/bin/fcc-server"))
+        val cmd = Proot.args(ctx, emptyList(), "/root", listOf("HOST=127.0.0.1", "PORT=$p"),
+            listOf("/bin/sh", "-c", "for p in /root/.local/share/uv/tools/*/bin/python; do [ -x \"\$p\" ] && exec \"\$p\" /usr/local/bin/sasa-servidor; done; echo 'FCC não encontrado'; exit 127"))
         val pb = ProcessBuilder(cmd)
         pb.environment().putAll(Proot.env(ctx).associate { it.substringBefore('=') to it.substringAfter('=') })
         pb.redirectErrorStream(true)
@@ -137,12 +144,7 @@ object FccServer {
     private fun publish(ctx: Context) { try { File(Proot.tmpDir(ctx), "fcc-port").writeText(port.toString()) } catch (_: Exception) {} }
     private fun findHealthy(): Int? = (BASE..BASE + SPAN).firstOrNull { health(it) }
 
-    private fun health(p: Int): Boolean = try {
-        val c = URL("http://127.0.0.1:$p/health").openConnection() as HttpURLConnection
-        c.connectTimeout = 1500; c.readTimeout = 3000
-        val ok = c.responseCode == 200
-        c.disconnect(); ok
-    } catch (_: Exception) { false }
+    private fun health(p: Int): Boolean = Porteiro.mine(p)
 
     private fun portInUse(p: Int): Boolean = try {
         Socket().use { it.connect(InetSocketAddress("127.0.0.1", p), 300); true }

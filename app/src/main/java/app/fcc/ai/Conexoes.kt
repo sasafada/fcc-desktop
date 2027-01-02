@@ -21,7 +21,7 @@ import java.util.concurrent.Executors
  * O Claude Code nunca vê as chaves: ele fala com uma ponte local (127.0.0.1), que põe a chave, renova o login
  * e só deixa passar ações de leitura, a menos que a pessoa libere as que criam e alteram.
  */
-class Conexoes(private val file: File, private val ghToken: () -> String, private val open: (String) -> Unit, private val changed: () -> Unit, private val native: (String, String, Map<String, Any?>) -> Map<String, Any?>) {
+class Conexoes(private val file: File, private val ghToken: () -> String, private val open: (String) -> Unit, private val changed: () -> Unit, private val seal: (String) -> String = { it }, private val unseal: (String) -> String = { it }, private val native: (String, String, Map<String, Any?>) -> Map<String, Any?>) {
     class Falha(message: String, val login: Boolean = false) : IOException(message)
     /** auth: conta (login no site), chave, nada, app (feito dentro do aplicativo). */
     class Servico(val id: String, val name: String, val url: String, val auth: String, val words: String, val headers: Map<String, String> = emptyMap())
@@ -63,12 +63,13 @@ class Conexoes(private val file: File, private val ghToken: () -> String, privat
     // ------------------------------------------------------------------ o que está guardado
     private val data = ConcurrentHashMap<String, Map<String, Any?>>()
     private val locks = ConcurrentHashMap<String, Any>()
-    init { try { obj(MiniJson.parse(file.readText()))?.forEach { (k, v) -> obj(v)?.let { data[k] = it } } } catch (_: Exception) {} }
+    init { try { obj(MiniJson.parse(unseal(file.readText())))?.forEach { (k, v) -> obj(v)?.let { data[k] = it } }; if (data.isNotEmpty()) store() } catch (_: Exception) {} }
 
     @Synchronized private fun put(id: String, v: Map<String, Any?>?) {
         if (v == null) data.remove(id) else data[id] = data[id].orEmpty() + v
-        val t = File(file.path + ".tmp"); t.writeText(MiniJson.stringify(data.toMap())); if (!t.renameTo(file)) { file.delete(); t.renameTo(file) }; changed()
+        store(); changed()
     }
+    private fun store() { val t = File(file.path + ".tmp"); t.writeText(seal(MiniJson.stringify(data.toMap()))); if (!t.renameTo(file)) { file.delete(); t.renameTo(file) } }
     private fun serv(id: String): Servico? = CATALOG.find { it.id == id } ?: data[id]?.takeIf { it["custom"] == true }?.let { Servico(id, it["name"] as? String ?: id, it["url"] as? String ?: "", it["auth"] as? String ?: "conta", "") }
     private fun on(id: String) = data[id]?.let { it["on"] == true && it["broken"] != true } == true && (id != "github" || ghToken().isNotEmpty())
     fun key(id: String): String = if (on(id)) data[id]?.get("token") as? String ?: "" else ""

@@ -45,18 +45,18 @@ class ChatController(private val ctx: Context, private val host: Host) {
     private val prefs = ctx.getSharedPreferences("fcc", Context.MODE_PRIVATE)
     val store = ConversationStore(ctx)
     private val chats = ChatStore(File(ctx.filesDir, "chats"))
-    private val cache = HashMap<String, MutableList<Message>>()
-    private val turns = HashMap<String, Turn>()
-    private val syncInfo = HashMap<String, SyncInfo>()
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, MutableList<Message>>()     // lidos por mais de uma linha de execução
+    private val turns = java.util.concurrent.ConcurrentHashMap<String, Turn>()
+    private val syncInfo = java.util.concurrent.ConcurrentHashMap<String, SyncInfo>()
     private val syncPool = Executors.newSingleThreadExecutor()
     private val modelPool = Executors.newSingleThreadExecutor()
     private val filePool = Executors.newSingleThreadExecutor()
     private val voicePool = Executors.newFixedThreadPool(2)
     private val linkPool = Executors.newCachedThreadPool()
     private val eleven = Eleven(File(ctx.filesDir, "vozes"))
-    private val conex = Conexoes(File(ctx.filesDir, "conexoes.json"), { prefs.getString("gh_token", "").orEmpty() }, { u -> ui.post { host.openUrl(u) } }, { pushConns() }) { _, conv, m ->
+    private val conex = Conexoes(File(ctx.filesDir, "conexoes.json"), { Segredo.read(prefs, "gh_token") }, { u -> ui.post { host.openUrl(u) } }, { pushConns() }, Segredo::seal, Segredo::open) { _, conv, m ->
         if (store.find(conv) == null) throw Eleven.Falha("Conversa não encontrada."); eleven.mcp(m, elevenKey(), prefs.getString("eleven_voice", "").orEmpty(), Workspace.dir(ctx, conv).apply { mkdirs() }) }
-    private val lastSyncAt = HashMap<String, Long>()
+    private val lastSyncAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val notices = ArrayList<Map<String, Any?>>()
     private var busy: Map<String, Any?>? = null
     private var started = false
@@ -275,10 +275,11 @@ class ChatController(private val ctx: Context, private val host: Host) {
 
     private fun deleteConv(id: String) {
         val c = store.find(id) ?: return
-        turns.remove(id)?.runner?.stop(); updateWake()
+        turns.remove(id)?.let { it.stopRequested = true; it.runner?.stop() }; updateWake()
         c.treeUri?.let { t -> if (store.items.none { it.id != id && it.treeUri == t }) Workspace.releasePermission(ctx, t) }
         Workspace.deleteAll(ctx, id)
         chats.delete(id); cache.remove(id)
+        val session = c.claudeSession; filePool.execute { Workspace.forgetSession(ctx, session) }
         val open = store.activeId == id
         store.remove(id)
         if (open) { store.setActive((store.items.lastOrNull { it.kind == c.kind } ?: store.add("", c.kind)).id); rememberTab() }   // continua na mesma aba
@@ -379,19 +380,22 @@ class ChatController(private val ctx: Context, private val host: Host) {
                     "--allowedTools", "WebSearch,WebFetch,Skill$tools", "--system-prompt", Prompts.chat(level) + guide)
                 else listOf("--permission-mode", mode, "--allowedTools", "Skill$tools", "--append-system-prompt", Prompts.code(level) + (if (c.kind == "game") Prompts.GAME else "") + guide)
                 // modelo próprio do Chat ou do Code: vai em cada pedido, sem mudar a configuração geral do FCC
+                val extra = linkedMapOf<String, Any?>("cleanupPeriodDays" to 3650)     // o padrão apaga a memória da conversa em 30 dias
                 if (chosen.isNotEmpty()) {
-                    val id = "anthropic/$chosen"
-                    inner += listOf("--model", id, "--settings", MiniJson.stringify(mapOf("env" to listOf("HAIKU", "SONNET", "OPUS").associate { "ANTHROPIC_DEFAULT_${it}_MODEL" to id })))
+                    val id = "anthropic/$chosen"; inner += listOf("--model", id)
+                    extra["env"] = listOf("HAIKU", "SONNET", "OPUS").associate { "ANTHROPIC_DEFAULT_${it}_MODEL" to id }
                 }
+                inner += listOf("--settings", MiniJson.stringify(extra))
                 c.claudeSession?.let { inner += listOf("--resume", it) }
                 inner += listOf("--", prompt + handEdits(c.id))
                 val guestEnv = arrayListOf("HOST=127.0.0.1", "PORT=${FccServer.port}", "IS_SANDBOX=1")
                 if (linked.isNotEmpty()) guestEnv += listOf("ENABLE_TOOL_SEARCH=false", "MCP_TIMEOUT=30000", "MCP_TOOL_TIMEOUT=200000")
-                val cmd = Proot.args(ctx, listOf("${ws.path}:/workspace"), "/workspace", guestEnv, inner)
+                val cmd = Proot.args(ctx, listOf("${ws.path}:/workspace", "${Porteiro.guestDir(ctx).path}:/root/.fcc"), "/workspace", guestEnv, inner)
                 val env = Proot.env(ctx).associate { it.substringBefore('=') to it.substringAfter('=') }
                 val runner = ClaudeRunner(cmd, env, ctx.filesDir)
                 val running = Turn(runner, am, builder).also { it.stopRequested = turn.stopRequested }
                 turns[c.id] = running; updateWake()
+                if (turn.stopRequested) { running.stopRequested = true; runner.stop() }        // Parar tocado bem nesta troca
                 val since = System.currentTimeMillis() / 1000 * 1000        // alguns sistemas de arquivos guardam só segundos
                 val gate = Object(); var finished = false
                 var lastPush = 0L
@@ -448,6 +452,9 @@ class ChatController(private val ctx: Context, private val host: Host) {
         }
         ui.post {
             turns.remove(c.id); updateWake()
+            if (store.find(c.id) == null) {       // apagada enquanto a IA respondia: não pode voltar para o disco
+                cache.remove(c.id); filePool.execute { Workspace.deleteAll(ctx, c.id); Workspace.forgetSession(ctx, c.claudeSession) }; return@post
+            }
             try { chats.save(c.id, msgsOf(c.id)) } catch (_: Exception) {}
             pushMsg(c.id, am); pushState()
             if (!visible && !turn.stopRequested) {
@@ -569,7 +576,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
         if (f == null || !f.isFile) { reply(mapOf("error" to "Arquivo não encontrado.")); return }
         try {
             val max = 200_000
-            val bytes = f.inputStream().use { it.readNBytes(max + 1) }
+            val bytes = f.inputStream().use { i -> val o = java.io.ByteArrayOutputStream(); val b = ByteArray(16384); while (o.size() <= max) { val n = i.read(b); if (n < 0) break; o.write(b, 0, n) }; o.toByteArray() }   // InputStream.readNBytes só existe do Android 13 em diante
             if (bytes.take(4096).any { it == 0.toByte() }) { reply(mapOf("error" to "Arquivo binário: não dá para exibir aqui.")); return }
             val truncated = bytes.size > max
             reply(mapOf("text" to String(bytes, 0, minOf(bytes.size, max), Charsets.UTF_8), "truncated" to truncated))
@@ -725,7 +732,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
     }
 
     private fun ghToken(t: String) {
-        val err = try { if (t.length < 20) "Essa chave parece incompleta. Copie de novo." else { val u = GitHub(t).user(); prefs.edit().putString("gh_token", t).putString("gh_user", u).apply(); pushState(); null } }
+        val err = try { if (t.length < 20) "Essa chave parece incompleta. Copie de novo." else { val u = GitHub(t).user(); prefs.edit().putString("gh_token", Segredo.seal(t)).putString("gh_user", u).apply(); pushState(); null } }
             catch (e: GitHub.Falha) { if (e.code == 401) "O GitHub não aceitou essa chave. Copie de novo." else e.message } catch (e: Exception) { "Não consegui conectar: ${e.message}" }
         say("ghConnected", mapOf("error" to err, "user" to prefs.getString("gh_user", "")))
     }
@@ -738,7 +745,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
             if (risk.isNotEmpty()) mapOf("risk" to risk.take(5)) else {
                 val p = proj(conv, path); val name = GitHub.repoName(m.s("name")); val known = p.s("repo") == "$user/$name"; val publish = m["publish"] == true
                 val before = if (known) (p["files"] as? List<*>).orEmpty().mapNotNull { it as? String } else emptyList()
-                val res = GitHub(prefs.getString("gh_token", "").orEmpty()).send(user, name, known, m["private"] == true && !publish, files, before, m.s("message").ifBlank { "Atualização pelo Sasa AI" }.take(200), publish) { say("ghStep", mapOf("text" to it)) }
+                val res = GitHub(Segredo.read(prefs, "gh_token")).send(user, name, known, m["private"] == true && !publish, files, before, m.s("message").ifBlank { "Atualização pelo Sasa AI" }.take(200), publish) { say("ghStep", mapOf("text" to it)) }
                 val page = res.page?.let { u -> val n = path.substringAfterLast('/'); if (n.isEmpty() || n == "index.html") u else u.trimEnd('/') + "/" + android.net.Uri.encode(n) }
                 remember(conv, path, mapOf("repo" to res.repo, "files" to res.files, "private" to res.private) + (if (page != null) mapOf("page" to page) else emptyMap()))
                 mapOf("repo" to res.repo, "url" to res.url, "page" to page, "sent" to res.sent, "pageError" to res.pageError)

@@ -1,12 +1,9 @@
 package app.fcc.ai
 
-import java.net.HttpURLConnection
-import java.net.URL
-
 /** Conversa com o FCC Server local para o app ter tela própria de modelos e chaves (sem abrir o painel). */
 object FccApi {
     private fun call(port: Int, path: String, body: String? = null, timeout: Int = 20_000): Map<String, Any?> {
-        val c = URL("http://127.0.0.1:$port$path").openConnection() as HttpURLConnection
+        val c = Porteiro.open(port, path)
         try {
             c.connectTimeout = 3000; c.readTimeout = timeout
             if (body != null) {
