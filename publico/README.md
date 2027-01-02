@@ -3,8 +3,7 @@
 Aplicativo Android para conversar com IA e criar sites, jogos e vídeos no celular.
 
 - **Baixar:** [sasa-ai.apk](https://github.com/sasafada/sasa-ai/releases/latest/download/sasa-ai.apk), para Android 8 ou mais novo, 64 bits. Baixe só por aqui: uma cópia alterada por outra pessoa não abre.
-- **Instagram:** [@ksasakk](https://www.instagram.com/ksasakk)
-- **Suporte:** abra uma Issue contando o que aconteceu, com o modelo do celular.
+- **Ajuda e contato:** [@ksasakk](https://www.instagram.com/ksasakk) no Instagram. Conte o que aconteceu e o modelo do celular.
 
 Antes de usar, leia os [termos de uso](TERMOS.md).
 

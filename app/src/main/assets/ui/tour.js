@@ -4,7 +4,7 @@ window.Tour = function (H) {
   const { $, el, ic, esc, N } = H, T = window.TERMOS, box = $('#tour'); let on = false, only = false, step = 0, bot = null, name = '', known = null, err = '';
   const btn = (t, cls, fn) => { const b = el('button', 'btn ' + (cls || ''), esc(t)); b.type = 'button'; b.addEventListener('click', fn); return b; };
   const row = (i, t, d) => '<div class="t-row"><span class="t-ic">' + ic(i) + '</span><span class="rt"><b>' + t + '</b><small>' + d + '</small></span></div>';
-  const full = () => T.texto.map(([t, x]) => '<h4>' + esc(t) + '</h4><p>' + esc(x) + '</p>').join('') + '<p class="fine">Versão ' + T.v + ', de ' + esc(T.data) + '.</p>';
+  const full = () => T.texto.map(([t, x]) => '<h4>' + esc(t) + '</h4><p>' + esc(x) + '</p>').join('') + '<p class="fine">Licenças: <span class="lnk" data-href="https://github.com/Alishahryar1/free-claude-code">Free Claude Code</span>, <span class="lnk" data-href="https://www.gnu.org/licenses/agpl-3.0.html">AGPL-3.0</span>, <span class="lnk" data-href="https://github.com/sasafada/sasa-ai">mudanças</span>.</p><p class="fine">Versão ' + T.v + ', de ' + esc(T.data) + '.</p>';
 
   const STEPS = [
     { title: () => 'Bem-vindo ao ' + H.nome, body(b) {

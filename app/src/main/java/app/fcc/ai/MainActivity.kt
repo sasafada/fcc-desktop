@@ -58,6 +58,8 @@ import java.util.Properties
 class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Rootfs.Listener, ChatController.Host {
 
     companion object {
+        /** Tela aberta no momento; o serviço usa para encerrar. */
+        @Volatile var live: MainActivity? = null
         private const val REQ_TREE = 41
         private const val REQ_FILE = 42
         private const val REQ_SAVE = 43
@@ -117,6 +119,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         fontPx = dp(13)
         frame = FrameLayout(this).apply { fitsSystemWindows = true; setBackgroundColor(Color.parseColor("#0A0B0F")) }
         setContentView(frame)
+        live = this
         try { Cofre.load(this) } catch (_: Cofre.Alterado) { warnFake(); return }
         controller = ChatController(this, this)
         setupWeb()
@@ -147,6 +150,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
     override fun onStop() { if (fake) { super.onStop(); return }; listen(false, false); controller.onBackground(); super.onStop() }
 
     override fun onDestroy() {
+        if (live === this) live = null
         if (fake) { super.onDestroy(); return }
         popups.forEach { try { it.destroy() } catch (_: Exception) {} }
         popups.clear()
@@ -156,7 +160,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         adminWeb?.destroy(); obraWeb?.destroy()
         tts?.shutdown(); ear?.destroy(); ear = null
         termSession?.finishIfRunning()
-        if (isFinishing) {
+        if (isFinishing && live == null) {       // se o app já foi reaberto, o assistente é da tela nova
             controller.shutdown()
             FccServer.stop()
             stopService(Intent(this, KeepAliveService::class.java))
@@ -199,7 +203,9 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
     }
 
     /** Encerra de verdade: o onDestroy desliga o assistente e o serviço. */
-    override fun exitApp() = finishAndRemoveTask()
+    override fun exitApp() { try { startService(Intent(this, KeepAliveService::class.java).setAction(KeepAliveService.SAIR)) } catch (_: Exception) { finishAndRemoveTask() } }
+    /** Saída pela notificação: com o app em segundo plano, o Android pode demorar a chamar o onDestroy, então para tudo já. */
+    fun quit() { if (!fake) controller.shutdown(); finishAndRemoveTask() }
 
     /** Aviso de que a IA terminou, só quando o app não está na tela. */
     override fun notifyDone(title: String, text: String) {

@@ -793,7 +793,7 @@
     row('play', 'Ver a introdução de novo', 'Como usar, permissões e chave da IA', () => Tour.replay()); row('file', 'Termos de uso', 'O que você aceitou ao começar', () => Tour.terms()); box.appendChild(el('h3', '', 'Começar')); box.appendChild(s);
     box.appendChild(el('h3', '', 'Algo deu errado?')); s = el('div', 'card');
     row('copy', 'Copiar dados do problema', 'Versão, modelo e estado. Não inclui conversas nem chaves', () => { N.post({ a: 'copy', text: NOME + ' v' + S.version + '\nChat: ' + (picked('chat') || '-') + '\nCode: ' + (picked('code') || '-') + '\nAssistente: ' + S.server.state + (S.server.msg ? ' (' + S.server.msg + ')' : '') + '\n' + ((/Android [^;)]+|Chrome\/\d+/g[Symbol.match](navigator.userAgent) || []).join(' · ')) }); toast('Copiado. Cole na mensagem para o suporte.'); });
-    if (APP.instagram) row('insta-ic', 'Falar no Instagram', '@' + APP.instagram, () => act('instagram')); if (APP.suporte) row('msgs', 'Falar com o suporte', 'Abre a página de suporte', () => N.post({ a: 'open', url: APP.suporte })); row('refresh', 'Reiniciar assistente', 'Resolve a maioria dos travamentos', () => act('restartServer')); box.appendChild(s);
+    if (APP.instagram) row('insta-ic', 'Falar no Instagram', '@' + APP.instagram, () => act('instagram')); row('refresh', 'Reiniciar assistente', 'Resolve a maioria dos travamentos', () => act('restartServer')); box.appendChild(s);
   }
   /* ---------- Habilidades ---------- */
   let skills = null; const SK = { 'criar-site': ['globe', 'Sites bonitos', 'Temas, ícones, ilustrações, sacola de pedidos e WhatsApp'], 'criar-jogo': ['game', 'Jogos 2D e 3D', 'Motor com toque, som, personagens, fases e recorde'], 'criar-mundo': ['globe', 'Mundos de blocos', 'Mundo aberto em 3D com mineração, criaturas, construções e missões'], 'criar-video': ['film', 'Vídeos e desenhos animados', 'Personagens, filmes em blocos, luz de cinema, vozes e efeitos'], 'usar-remotion': ['code', 'Vídeos com Remotion', 'Avançado: baixa o Node.js e o Remotion só quando você pedir'] };
@@ -842,7 +842,7 @@
   function askPack(d) { packOn = false; openSheet({ title: 'Este plugin faz mais', html: '<p><b>' + esc(d.ask.join(', ')) + '</b> traz ' + esc(d.parts.join(' e ')) + '. Isso pode mexer nos seus arquivos ou na internet sem a IA pedir.</p><p style="margin-top:10px">Se não conhece quem fez, adicione só as instruções.</p>', actions: [{ label: 'Só as instruções', kind: 'primary', keep: true, onClick: () => packGo(d.keys, 'safe') }, { label: 'Adicionar tudo', keep: true, onClick: () => packGo(d.keys, 'all') }] }); }
 
   function aboutSheet() {
-    openSheet({ title: 'Sobre o app', html: '<p><b>' + esc(NOME) + '</b> é um projeto autoral e independente de <b>' + esc(APP.autor || 'sasafada') + '</b>.</p><p style="margin-top:10px">O robô, o visual, as telas e o estúdio de vídeo com seus personagens foram criados para este app.</p><p class="fine">© 2026 ' + esc(APP.autor || 'sasafada') + '. Motor de conexão com as IAs: <span class="lnk" data-href="https://github.com/Alishahryar1/free-claude-code">Free Claude Code</span>, © 2026 Ali Khokhar, modificado, sob <span class="lnk" data-href="https://www.gnu.org/licenses/agpl-3.0.html">AGPL-3.0</span>, sem garantia. <span class="lnk" data-href="https://github.com/sasafada/sasa-ai">Licença e mudanças nesse motor</span>.</p>', actions: [{ label: 'Fechar' }] });
+    openSheet({ title: 'Sobre o app', html: '<p><b>' + esc(NOME) + '</b> é um projeto autoral e independente de <b>' + esc(APP.autor || 'sasafada') + '</b>.</p><p style="margin-top:10px">O robô, o visual, as telas e o estúdio de vídeo com seus personagens foram criados para este app.</p><p class="fine">© 2026 ' + esc(APP.autor || 'sasafada') + '.</p>', actions: [{ label: 'Termos e licenças', icon: 'file', keep: true, onClick: () => Tour.terms() }, { label: 'Fechar' }] });
   }
 
   /* ---------- Atualização: compara com o último Release publicado no GitHub ---------- */
@@ -883,7 +883,7 @@
       case 'providers': connectSheet(); break;
       case 'modelChat': modelSheet('chat'); break; case 'modelCode': modelSheet('code'); break; case 'modelGame': modelSheet('game'); break; case 'modelVideo': modelSheet('video'); break;
       case 'panel': N.post({ a: 'admin' }); break;
-      case 'exit': confirmSheet('Sair do aplicativo?', 'Isso encerrará completamente o aplicativo, incluindo o servidor local e processos em segundo plano.', 'Sair', () => N.post({ a: 'exit' })); break;
+      case 'exit': confirmSheet('Sair do aplicativo?', 'O app fecha e para de rodar em segundo plano. Se a IA estiver respondendo, a resposta é interrompida.', 'Sair', () => N.post({ a: 'exit' })); break;
     }
   }
   document.addEventListener('click', e => {
