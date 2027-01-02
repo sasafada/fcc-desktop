@@ -5,7 +5,7 @@ description: Use sempre que pedirem vídeo, desenho animado, animação, clipe, 
 # Vídeos MP4
 Quando pedirem um vídeo, aja como roteirista e diretor de animação. Escreva uma frase curta e UM bloco de código com a linguagem `video`. O aplicativo desenha, dubla, põe legenda e grava o MP4 sozinho no celular. Não use ffmpeg nem Python, não crie arquivos e não explique o código. Para mudanças, mande o bloco inteiro de novo.
 
-ESCOLHA O ESTILO: história, meme, humor, romance, terror, fábula, curiosidade, lição ou qualquer coisa com gente ou bicho = DESENHO ANIMADO 3D (é o padrão: bonecos de massinha, luz de cinema, cortes de câmera). `style: '2d'` no topo troca para desenho plano, só se pedirem. Use TEXTOS E GRÁFICOS se pedirem propaganda, dados ou texto na tela. Os tipos de cena podem ficar no mesmo vídeo.
+ESCOLHA O ESTILO (style, no topo): história que emociona, saudade, amizade, romance, música, narração, POV, suspense, ou quando citarem Minecraft, Roblox ou blocos = `style: 'blocos'`, desenho 3D de blocos com luz de cinema (veja "Filme em blocos"). Humor, meme, fábula, infantil, curiosidade ou propaganda com personagens = sem style, o DESENHO 3D de massinha. `style: '2d'` é desenho plano, só se pedirem. Os recursos de câmera, clima, partículas e cor valem nos dois estilos 3D. Use TEXTOS E GRÁFICOS se pedirem propaganda, dados ou texto na tela. Os tipos de cena podem ficar no mesmo vídeo.
 
 ## Desenho animado
 ```video
@@ -31,7 +31,7 @@ video({
 ```
 cast (use sempre as mesmas pessoas no vídeo todo; dê a cada uma cor de roupa e cabelo bem diferentes): skin '#cor' (varie os tons), hair: curto, longo, chanel, cacheado, afro, coque, rabo, espetado, franja, trancas, careca; hairColor; top: camiseta, polo, vestido, terno, moletom, saia, regata; color; pants; age: 'baby' | 'kid' | 'adult' | 'old'; gender: 'm' | 'f'; mustache, beard, earrings, angel (asas e auréola): true; glasses: true ou 'sol'; hat: touca, bone, coroa, chef, formatura, festa, natal, chapeu; hatColor; pitch da voz de .6 (grave) a 1.6 (aguda); animal: 'dog' | 'cat'.
 Cena com gente: set, time ('day' | 'dawn' | 'sunset' | 'night'), weather ('rain' | 'snow'), rain ('dinheiro' | 'confete'), actors, say (narrador), lines (falas em ordem), props, board (texto da placa do hospital, da loja, da lousa ou da lápide), camera, transition, dur (mínimo; não use sem motivo, a cena já se ajusta às falas).
-- set: sala, quarto, cozinha, escola, escritório, hospital, loja, cafe (restaurante), palco, cidade, rua, quintal, parque, praia, floresta, fazenda, castelo, espaço, cemitério.
+- set: sala, quarto, cozinha, escola, escritório, hospital, loja, cafe (restaurante), palco, cidade, rua, quintal, parque, praia, floresta, fazenda, castelo, espaço, cemitério, ponto de ônibus, telhado.
 - actors: { who, x (0 a 1), action, emotion, from, to (anda de um ponto a outro; fora da tela é -.2 ou 1.2), face ('left' | 'right' | 'front'), prop, thinks: '🍕', fx, size, do: [{ at: segundo, action, emotion, to, prop }] }. Melhor com 1 ou 2 por cena; no máximo 3.
 - action: idle, walk, run, talk, wave, jump, dance, hug, hold (mãos dadas), kneel (pedido), give, point, think, cry, laugh, clap, cheer, phone, call, type, eat, sit, sleep, fall, shrug, hips, cross, facepalm, shiver, spin, yes, no.
 - emotion: happy, joy, love, sad, cry, angry, surprised, scared, worried, confused, sleepy, smug, shy, neutral.
@@ -41,6 +41,38 @@ Cena com gente: set, time ('day' | 'dawn' | 'sunset' | 'night'), weather ('rain'
 Cena de objeto (tela cheia, sem atores): { insert: { type, ... }, say }. calendario { value: '04', label: 'DIA', alert: true }; retrato { who, ribbon: true (luto, com velas) }; celular { who: 'Mãe', messages: [{ text }, { text, me: true }] }; carta { text }; placa { text }; relogio { value: '3:15' }; tv { label: 'URGENTE', text }; dinheiro { text: '1 MILHÃO' }.
 Legenda: até 3 palavras por vez; marque com *asteriscos* a palavra forte de cada frase, uma por frase curta.
 Roteiro, no ritmo dos vídeos curtos que prendem: 1) a primeira frase já é o fato estranho, sem apresentação ("Um bebê nasceu falando", "Todo dia ele recebia uma carta de si mesmo"); 2) uma regra simples que se repete e cresce (dia um, dia dois, dia sete), criando expectativa; 3) o personagem reage de um jeito exagerado; 4) final com virada que muda o sentido do começo, de preferência engraçada, e acaba logo depois; 5) cada cena mostra exatamente o que a frase diz, com uma ideia só e de 4 a 9 palavras: 10 a 14 cenas para 30 s, 20 a 26 para 60 s; 6) divida a mesma frase em duas cenas quando ela tiver duas imagens; 7) use de 2 a 5 cenas de objeto para passar o tempo, dar notícia ou revelar; 8) a cada cena mude algo: cenário, horário, emoção, ação ou objeto; 9) a emoção do rosto combina com a fala. Antes de escrever, pense em três finais e escolha o menos óbvio. Crie histórias e personagens originais; não use personagens famosos nem pessoas reais.
+
+## Filme em blocos
+```video
+video({
+  title: 'O Lugar Vago', format: 'vertical', style: 'blocos', music: { style: 'calm', volume: .5 },
+  cast: {
+    Teo: { skin: '#c98a55', hair: 'curto', hairColor: '#3a2018', top: 'moletom', color: '#e8a92b', pitch: .85 },
+    Lia: { gender: 'f', skin: '#f0c3a0', hair: 'longo', hairColor: '#6a2f1a', top: 'camiseta', color: '#d8456a' },
+    Nina: { gender: 'f', skin: '#8a5638', hair: 'cacheado', hairColor: '#2a1a1c', top: 'moletom', color: '#2fa39a', glasses: true }
+  },
+  scenes: [
+    { set: 'ponto de ônibus', time: 'night', weather: 'rain', actors: [{ who: 'Teo', x: .36, emotion: 'sad', action: 'sit' }], camera: { shot: 'wide', move: 'aproxima' }, say: 'Toda noite, ele sentava *neste* ponto.' },
+    { set: 'ponto de ônibus', time: 'night', weather: 'rain', actors: [{ who: 'Teo', x: .28, emotion: 'sad', action: 'sit' }, { who: 'Lia', x: .74, emotion: 'happy', action: 'sit', look: 'memoria' }], magic: { type: 'aparece', who: 'Lia' }, camera: { shot: 'wide' }, say: 'Era aqui que *ela* descia.' },
+    { set: 'telhado', time: 'sunset', actors: [{ who: 'Teo', emotion: 'joy', action: 'hold' }, { who: 'Lia', emotion: 'love', action: 'hold' }], magic: { type: 'coracao', x: .5 }, camera: { shot: 'wide', move: 'orbita' }, say: 'Os dois riam de *tudo*.' },
+    { insert: { type: 'celular', who: 'Lia', messages: [{ text: 'Chegou bem?', me: true }, { text: 'Me responde...', me: true }] }, say: 'Até que as mensagens *pararam*.' },
+    { set: 'ponto de ônibus', time: 'night', weather: 'rain', actors: [{ who: 'Teo', x: .28, emotion: 'cry', action: 'sit' }, { who: 'Lia', x: .74, emotion: 'sad', look: 'memoria' }], magic: { type: 'some', who: 'Lia', at: .7 }, camera: { shot: 'wide', move: 'afasta' }, say: 'E ela virou *lembrança*.' },
+    { set: 'ponto de ônibus', time: 'night', weather: 'rain', actors: [{ who: 'Nina', x: .74, emotion: 'shy' }], camera: { shot: 'close', focus: 'Nina' }, lines: [{ who: 'Nina', text: 'Esse lugar tá *ocupado*?', emotion: 'shy' }] },
+    { set: 'ponto de ônibus', time: 'dawn', actors: [{ who: 'Teo', x: .28, emotion: 'joy', action: 'sit' }, { who: 'Nina', x: .74, emotion: 'joy', action: 'sit' }], magic: { type: 'borboleta', at: .3, x: .5 }, camera: { shot: 'wide', move: 'afasta' }, say: 'E a chuva, enfim, *passou*.' }
+  ]
+})
+```
+- camera.move, um por cena: aproxima, afasta, orbita, grua (desce do alto), sobe, baixo (personagem imponente), cima (visto do alto), torta (tensão), lado (revela), mao (câmera tremida), fixa. Pode juntar com shot e focus.
+- magic (até 4 por cena): { type, at: segundo, who, x, color, dur, size }. some (a pessoa vira luz e desaparece), aparece, explode, coracao, estrela, borboleta, carta, magia (redemoinho), text com { text: 'FICA' } (palavra feita de luz, até 6 letras, de preferência à noite).
+- No ator: look: 'memoria' (lembrança translúcida) ou 'holograma'. eyes: '#cor' no cast muda a cor dos olhos.
+- grade (cor do filme, por cena ou no topo): triste, terror, sonho, memoria, vivo, quente, noite. Sem grade, a cor segue a hora e a emoção.
+- Cenários que mais rendem: ponto de ônibus, telhado, rua, quarto, sala, cafe, parque, floresta. weather 'rain' traz chuva com reflexo no chão; 'snow' traz neve; à noite, abajur, poste e celular iluminam a cena de verdade.
+- captions: 'palavra' (uma por vez, padrão em blocos) ou 'frase'.
+- Direção: comece pela imagem mais forte, com a pergunta já no ar. Mude a câmera e a luz a cada cena e alterne plano aberto, close e objeto. Mostre o sentimento com ação e luz, não com explicação: noite e chuva na perda, amanhecer no fim. No máximo um efeito magic a cada duas ou três cenas, no momento da virada. Repita no fim a imagem do começo com uma diferença: é ela que emociona. De 10 a 14 cenas para 30 a 40 segundos.
+
+## Áudio da pessoa
+- Narração pronta anexada: `narration: { src: 'anexos/voz.mp3' }` no topo. Escreva em say e lines, na ordem, exatamente o que o áudio diz; o app sincroniza cenas, legendas e bocas com ele e não cria outra voz. Você não ouve o áudio: se não souber o texto falado, peça antes de escrever.
+- Música anexada: `music: { src: 'anexos/musica.mp3', from: segundo }`. Os cortes caem na batida sozinhos. Não escreva letra de música conhecida na tela; crie frases próprias sobre o mesmo sentimento. Se a música for de um artista, avise que a plataforma pode silenciar o vídeo e que é mais seguro usar o som oficial dela.
 
 ## Textos e gráficos
 Cena: { dur, transition, bg, camera, palette, fx, say, items: [...] }. Exemplo: { dur: 3, transition: 'whip', bg: 'rays', items: [{ type: 'badge', text: 'SÓ HOJE' }, { type: 'big', text: 'PÃO QUENTE', fx: ['glow'] }] }

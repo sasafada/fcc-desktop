@@ -24,7 +24,7 @@ object Proot {
             writeText("127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n")
         }
         File(root, "workspace").mkdirs()                     // ponto de montagem da pasta da conversa
-        for (name in listOf("fcc-app-launch", "fcc-ctl")) {
+        for (name in listOf("fcc-app-launch", "fcc-ctl", "sasa-remotion")) {
             val dst = File(root, "usr/local/bin/$name")
             dst.parentFile?.mkdirs()
             ctx.assets.open("$name.sh").use { i -> dst.outputStream().use { o -> i.copyTo(o) } }

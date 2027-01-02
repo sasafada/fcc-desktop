@@ -8,7 +8,7 @@ import java.io.File
  * As ligadas são copiadas para ~/.claude/skills do Linux, onde o Claude Code as encontra sozinho.
  */
 object Skills {
-    val BUILTIN = listOf("criar-site", "criar-jogo", "criar-mundo", "criar-video")
+    val BUILTIN = listOf("criar-site", "criar-jogo", "criar-mundo", "criar-video", "usar-remotion")
     private val NAME = Regex("[a-z0-9][a-z0-9-]{0,47}")
 
     private fun mine(ctx: Context) = File(ctx.filesDir, "skills").apply { mkdirs() }

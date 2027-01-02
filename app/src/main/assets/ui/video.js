@@ -130,12 +130,13 @@
     for (const [n, p] of Object.entries(d.named || {})) { tick('Abrindo fotos…'); images[n] = await picture(j.conv, p); }
     for (const [p, kind] of Object.entries(d.media || {})) { tick('Abrindo ' + p.split('/').pop() + '…'); if (kind === 'image') images[p] = await picture(j.conv, p); else { const bl = await wsBlob(j.conv, p), c = await clipOf(bl, p); r.clips[p] = c; clips[p] = { dur: c.dur }; const a = await oneAudio(await bl.arrayBuffer()); if (a) audio[p] = a; } }
     if (d.music) { tick('Abrindo a música…'); const a = await oneAudio(await (await wsBlob(j.conv, d.music)).arrayBuffer()); if (!a) throw new Error('Não consegui abrir a música: ' + d.music); audio[d.music] = a; }
+    if (d.narration) { tick('Abrindo a narração…'); const a = await oneAudio(await (await wsBlob(j.conv, d.narration)).arrayBuffer()); if (!a) throw new Error('Não consegui abrir a narração: ' + d.narration); audio[d.narration] = a; }
     const voice = await voices(j, d.say, tick, () => running === r);
     return { images, clips, audio, voice };
   }
 
   async function prepare() {
-    if (!base) { const [m, w, font] = await Promise.all([get('vendor/mp4-muxer.js', 'text'), Promise.all([get('../skills/criar-jogo/three.min.js', 'text'), get('video-toon.js', 'text'), get('video-3d.js', 'text'), get('video-kit.js', 'text'), get('video-worker.js', 'text')]).then(x => x.join('\n;')), get('fonts/figtree.woff2', 'arrayBuffer')]); base = { src: m + '\n;' + w + '\n;', font }; }
+    if (!base) { const [m, w, font] = await Promise.all([get('vendor/mp4-muxer.js', 'text'), Promise.all([get('../skills/criar-jogo/three.min.js', 'text'), get('video-toon.js', 'text'), get('video-cine.js', 'text'), get('video-3d.js', 'text'), get('video-kit.js', 'text'), get('video-worker.js', 'text')]).then(x => x.join('\n;')), get('fonts/figtree.woff2', 'arrayBuffer')]); base = { src: m + '\n;' + w + '\n;', font }; }
   }
   async function next() {
     if (running || !queue.length) return;

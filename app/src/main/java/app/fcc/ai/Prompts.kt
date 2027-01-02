@@ -56,6 +56,8 @@ object Prompts {
         if (game) out += if (world) "criar-mundo" else "criar-jogo"
         if (!chat && !onlyGame && (SITE_RX.containsMatchIn(prompt) || hadSite) && !(game && !hadSite && !Regex("\\bsites?\\b", RegexOption.IGNORE_CASE).containsMatchIn(prompt))) out += "criar-site"
         if ((VIDEO_RX.containsMatchIn(prompt) && !game) || hadVideo || Regex("\\bv[íi]deos?\\b|\\bmp4\\b", RegexOption.IGNORE_CASE).containsMatchIn(prompt)) out += "criar-video"
+        // Remotion só entra quando a pessoa pede pelo nome; em conversa (sem comandos) fica o estúdio do app
+        if (!chat && Regex("\\bremotion\\b", RegexOption.IGNORE_CASE).containsMatchIn(prompt)) out += "usar-remotion"
         return out
     }
 }

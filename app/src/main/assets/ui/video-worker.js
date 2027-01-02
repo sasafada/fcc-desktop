@@ -39,12 +39,30 @@
     return { w, h, k, fps: clamp(Math.round(num(spec.fps, 30)), 10, 30), dur: clamp(num(spec.duration, 8), 1, MAX), bg: spec.background || '#000', images: spec.images || {}, scenes, fx: Array.isArray(spec.fx) ? spec.fx : spec.fx ? [spec.fx] : scenes.some(s => s.toon) ? ['vignette'] : scenes.length ? ['vignette', 'bloom'] : [] };
   }
   /* com as narrações em mãos, fecha os tempos de cada cena */
-  function schedule(o, voice) {
-    if (!o.scenes.length) return; let t = 0;
+  /* batida da música anexada: picos de energia, andamento provável e começo do compasso */
+  function beatsOf(a) {
+    const H = 480, n = Math.floor(Math.min(a.length, SR * MAX) / H); if (n < 400) return null; const f = new Float32Array(n); let lp = 0, pe = 0; for (let i = 0; i < n; i++) { let q = 0; for (let j = i * H; j < (i + 1) * H; j += 2) { lp += (a[j] - lp) * .06; q += lp * lp * 3 + a[j] * a[j] * .3; } const e = Math.log(1e-5 + q / H); f[i] = Math.max(0, e - pe); pe = e; }
+    let m = 0; for (let i = 0; i < n; i++) m += f[i] / n; for (let i = 0; i < n; i++) f[i] = Math.max(0, f[i] - m); let best = 0, lag = 0; for (let L = 34; L <= 92; L++) { let q = 0; for (let i = 0; i + 2 * L < n; i++) q += f[i] * (f[i + L] + .5 * f[i + 2 * L] + .25 * (f[i + L - 1] + f[i + L + 1])); q *= Math.exp(-Math.pow(Math.log2(L / 52), 2) * .5) / (n - 2 * L); if (q > best) { best = q; lag = L; } } if (!lag) return null;
+    const S = new Float32Array(n), F = new Int32Array(n).fill(-1); for (let i = 0; i < n; i++) { let b = 0, k = -1; for (let L = Math.round(lag * .82); L <= lag * 1.2; L++) if (i - L >= 0) { const q = S[i - L] - 14 * m * Math.pow(Math.log(L / lag), 2) * 8; if (q > b) { b = q; k = i - L; } } S[i] = f[i] + b; F[i] = k; } let i = n - 1; for (let k = Math.max(0, n - lag); k < n; k++) if (S[k] > S[i]) i = k; const out = []; while (i >= 0) { out.push(i * H / SR); i = F[i]; } return out.reverse();
+  }
+  /* narração pronta (áudio do usuário): distribui o texto das cenas pelos trechos em que há voz */
+  function voicedMap(a) {
+    const H = 480, n = Math.floor(a.length / H), e = new Float32Array(n); for (let i = 0; i < n; i++) { let q = 0; for (let j = i * H; j < (i + 1) * H; j += 2) q += a[j] * a[j]; e[i] = Math.sqrt(q / H * 2); } const s = Float32Array.from(e).sort(), th = Math.max(.006, s[Math.floor(n * .9)] * .12), V = new Uint8Array(n); for (let i = 0; i < n; i++) V[i] = e[i] > th ? 1 : 0; for (let i = 1; i < n; i++) if (!V[i] && V[i - 1]) { let j = i; while (j < n && !V[j]) j++; if (j - i < 14) for (let k = i; k < j; k++) V[k] = 1; i = j; }
+    const C = new Float32Array(n + 1); for (let i = 0; i < n; i++) C[i + 1] = C[i] + V[i]; const tot = C[n] || 1; return (p, end) => { const g = clamp(p) * tot; let lo = 0, hi = n; while (lo < hi) { const k = (lo + hi) >> 1; if (end ? C[k] < g : C[k] <= g) lo = k + 1; else hi = k; } return Math.max(0, (end ? lo : lo - 1)) * H / SR; };
+  }
+  function schedule(o, voice, inp) {
+    if (!o.scenes.length) return; let t = 0; const nar = spec.narration && spec.narration.src && inp && inp.audio[spec.narration.src], mu = spec.music && spec.music.src && inp && inp.audio[spec.music.src];
+    if (nar) {
+      const at = voicedMap(nar), L = o.scenes.map(s => speechOf(s).map(q => ({ ...q, words: q.text.split(/\s+/).filter(Boolean) }))), W = x => x.text.length + (/[.!?…]$/.test(x.text) ? 3 : 1), tot = L.flat().reduce((a, x) => a + W(x), 0) || 1, D = nar.length / SR; let acc = 0; o.nar = nar;
+      o.scenes.forEach((s, i) => { s.speech = L[i].map(q => { const a = at(acc / tot), b = at((acc += W(q)) / tot, true); return { ...q, voice: null, abs: a, dur: Math.max(.3, b - a), len: q.words.reduce((z, x) => z + x.length + 1, 0) }; }); s.captions = spec.captions !== false; s.voice = true; });
+      const ST = o.scenes.map((s, i) => (i === 0 ? 0 : s.speech.length ? Math.max(0, s.speech[0].abs - .12) : null)); for (let i = 1; i < ST.length; i++) if (ST[i] == null) { let j = i; while (j < ST.length && ST[j] == null) j++; const b = j < ST.length ? ST[j] : Math.max(D + .6, ST[i - 1] + 2 * (j - i + 1)); for (let k = i; k < j; k++) ST[k] = ST[i - 1] + (b - ST[i - 1]) * (k - i + 1) / (j - i + 1); }
+      const end = Math.min(MAX, Math.max(D + .6, ST[ST.length - 1] + 1)); o.scenes.forEach((s, i) => { s.start = ST[i]; s.dur = Math.max(.2, (i + 1 < ST.length ? ST[i + 1] : end) - ST[i]); s.speech.forEach(q => { q.start = q.abs - s.start; }); s.trDur = Math.min(s.trDur, s.dur * .4); }); o.dur = end; return;
+    }
+    const beats = mu && spec.beat !== false ? beatsOf(spec.music.from ? mu.subarray(Math.round(spec.music.from * SR)) : mu) : null; if (beats && beats.length > 4) { o.beats = beats; o.beatLen = (beats[beats.length - 1] - beats[0]) / (beats.length - 1); }
     let vi = 0;
     o.scenes.forEach(s => {
       const list = speechOf(s); s.speech = []; if (list.length) { let at = .2; list.forEach(q => { const v = voice[vi++] || null, dur = v ? v.length / SR : Math.max(.9, q.text.length / 14.5), words = q.text.split(/\s+/).filter(Boolean); s.speech.push({ ...q, voice: v, start: at, dur, words, len: words.reduce((a, x) => a + x.length + 1, 0) }); at += dur + .16; }); s.voice = s.speech.some(q => q.voice); s.dur = Math.max(s.dur, at + (s.d3 ? .08 : .3)); s.captions = spec.captions !== false; }
-      s.start = t; t += s.dur;
+      s.start = t; if (o.beats) { const end = t + s.dur, b = o.beats.find(x => x >= end - .12); if (b != null && b - end < .7 && b > t + .3) s.dur = b - t; } t += s.dur;
     });
     if (t > MAX) { const z = MAX / t; o.scenes.forEach(s => { s.start *= z; s.dur *= z; }); t = MAX; }
     o.dur = t;
@@ -104,6 +122,8 @@
       a[s0 + i] += s * vol;
     }
   }
+  /* chuva e passos */
+  function rainBed(a, t0, d) { let ns = 7919, l1 = 0, l2 = 0; const s0 = Math.round(t0 * SR), n = Math.min(a.length - s0, Math.round(d * SR)), f = SR * .25; for (let i = 0; i < n; i++) { ns = (ns * 16807) % 2147483647; const w = ns / 1073741823 - 1; l1 += (w - l1) * .32; l2 += (w - l2) * .03; a[s0 + i] += ((l1 - l2) * .085 + (ns % 2600 === 7 ? w * .25 : 0)) * Math.min(1, i / f, (n - i) / f); } }
   function mix(a, src, at, vol, from, max) { if (!src) return; const s0 = Math.round(at * SR), f0 = Math.round((from || 0) * SR), n = Math.min(src.length - f0, a.length - s0, max ? Math.round(max * SR) : 1e12), e = SR * .04; for (let i = 0; i < n; i++) a[s0 + i] += src[f0 + i] * vol * Math.min(1, i / e, (n - i) / e); }
   function audioTrack(o, inp) {
     const notes = Array.isArray(spec.notes) ? spec.notes : null, fn = typeof spec.sound === 'function' ? spec.sound : null, m = spec.music === undefined && o.scenes.length && !notes && !fn ? 'happy' : spec.music, S = o.scenes;
@@ -111,14 +131,17 @@
     const N = Math.round(o.dur * SR), mus = new Float32Array(N), a = new Float32Array(N), vox = new Float32Array(N), src = m && m.src;
     if (fn) for (let i = 0; i < N; i++) { const s = +fn(i / SR); mus[i] = s === s ? s : 0; }
     (notes || []).slice(0, 6000).forEach(q => voiceNote(mus, q));
-    if (src) mix(mus, inp.audio[src], 0, 1, m.from); else if (m && m !== 'none') { const g = K.music(m, o.dur); o.beatLen = g.beat; g.notes.forEach(q => voiceNote(mus, q)); }
+    if (src) mix(mus, inp.audio[src], 0, 1, m.from); else if (m && m !== 'none') { const g = K.music(m, o.dur); if (!o.beats) o.beatLen = g.beat; g.notes.forEach(q => voiceNote(mus, q)); }
     if (m && !src) { const dl = Math.round((o.beatLen || .5) * .75 * SR); for (let i = dl; i < N; i++) mus[i] += mus[i - dl] * .22; }
     const norm = (b, t) => { let p = 0; for (let i = 0; i < b.length; i += 3) { const x = Math.abs(b[i]); if (x > p) p = x; } if (p > 1e-4) { const g = t / p; for (let i = 0; i < b.length; i++) b[i] *= g; } };
     if (m) norm(mus, .62 * clamp(num(m.volume, 1), 0, 1.5));
+    if (o.nar) { let p = 1e-4; for (let i = 0; i < o.nar.length; i += 5) p = Math.max(p, Math.abs(o.nar[i])); mix(a, o.nar, 0, .95 / p); mix(vox, o.nar, 0, .95 / p); }
     const talk = S.some(s => s.voice);
     S.forEach((s, i) => {
       (s.speech || []).forEach(q => { if (q.voice) { mix(a, q.voice, s.start + q.start, 1); mix(vox, q.voice, s.start + q.start, 1); } });
-      if (s.toon && s.toon.insert && spec.sfx !== false) { voiceNote(a, [s.start + .1, 0, .4, .4, 'whoosh']); voiceNote(a, [s.start + .5, 0, .8, .4, 'boom']); } if (s.toon && spec.sfx !== false) s.toon.actors.forEach(x => x.steps.forEach(q => { const t = s.start + q.at; if (q.act === 'fall') voiceNote(a, [t + .4, 0, 1, .5, 'boom']); else if (q.act === 'hug' || q.act === 'kneel' || q.em === 'love') voiceNote(a, [t + .1, 0, .8, .22, 'ding']); else if (q.em === 'surprised' || q.act === 'jump') voiceNote(a, [t, 0, .1, .3, 'pop']); else if (q.act === 'run') voiceNote(a, [t, 0, .7, .3, 'whoosh']); }));
+      if (s.toon && s.toon.insert && spec.sfx !== false) { voiceNote(a, [s.start + .1, 0, .4, .4, 'whoosh']); voiceNote(a, [s.start + .5, 0, .8, .4, 'boom']); } if (s.toon && spec.sfx !== false) s.toon.actors.forEach(x => x.steps.forEach(q => { const t = s.start + q.at; if (q.act === 'fall') voiceNote(a, [t + .4, 0, 1, .5, 'boom']); else if (q.act === 'hug' || q.act === 'kneel' || q.em === 'love') voiceNote(a, [t + .1, 0, .8, .22, 'ding']); else if (q.em === 'surprised' || q.act === 'jump') voiceNote(a, [t, 0, .1, .3, 'pop']); else if (q.act === 'run') voiceNote(a, [t, 0, .7, .3, 'whoosh']); if ((q.act === 'walk' || q.act === 'run') && s.d3) { const st = q.act === 'run' ? .185 : .315; for (let z = 0; z < Math.min(s.dur - q.at, 4); z += st) voiceNote(a, [t + z, 0, .07, .12, s.toon.weather === 'rain' ? 'snare' : 'kick']); } }));
+      if (s.magic && spec.sfx !== false) s.magic.forEach(m => { const t = s.start + Math.min(m.at, Math.max(0, s.dur - Math.min(m.dur, 1.4))); if (m.k === 'burst') { voiceNote(a, [Math.max(0, t - .5), 0, .5, .25, 'riser']); voiceNote(a, [t, 0, 1.4, .6, 'boom']); voiceNote(a, [t + .05, 0, 1, .2, 'ding']); } else if (m.k === 'appear') { voiceNote(a, [t, 0, m.dur * .62, .3, 'riser']); voiceNote(a, [t + m.dur * .62, 0, 1, .28, 'ding']); } else { voiceNote(a, [t, 0, 1.1, .3, 'whoosh']); [0, 4, 7, 12, 16].forEach((n, i) => voiceNote(a, [t + .12 + i * .09, 880 * Math.pow(2, n / 12), .5, .1, 'pluck'])); } });
+      if (s.toon && s.d3 && spec.sfx !== false && s.toon.weather === 'rain') rainBed(a, s.start, s.dur);
       const clips = [s.bg && s.bg.src && K.isClip(s.bg.src) ? s.bg : null, ...s.items.filter(x => x.type === 'clip')].filter(Boolean); if (s.audio !== false) clips.forEach(c => { if (c.audio === false || c.mute || !inp.audio[c.src]) return; s.loud = true; if (!c.speed || +c.speed === 1) mix(a, inp.audio[c.src], s.start + (c.at || 0), clamp(c.volume == null ? .9 : +c.volume || 0, 0, 1.5), +c.from || 0, s.dur - (c.at || 0)); });
       if (spec.sfx !== false && s.sfx !== false) {
         if (i && s.trDur) voiceNote(a, [Math.max(0, s.start - .12), 0, s.trDur + .25, s.tr === 'fade' ? .1 : .3, 'whoosh']);
@@ -145,7 +168,7 @@
 
   /* tamanhos múltiplos de 16: exigência comum dos codificadores de celular */
   async function pickVideo(o) {
-    const list = [], br = (w, h) => Math.round(clamp(w * h * o.fps * .1, 2e6, 6e6));
+    const list = [], br = (w, h) => Math.round(clamp(w * h * o.fps * .1, 2.5e6, 10e6));
     for (const [codec, mux] of [['avc1.640028', 'avc'], ['avc1.4d0028', 'avc'], ['avc1.42e028', 'avc'], ['avc1.42001f', 'avc'], ['vp09.00.40.08', 'vp9']])
       for (const s of [1, 2 / 3]) {
         const width = Math.max(16, Math.round(o.w * o.k * s / 16) * 16), height = Math.max(16, Math.round(o.h * o.k * s / 16) * 16);
@@ -199,7 +222,7 @@
   function timeline(o, W, H, inp, v) {
     const S = o.scenes, mk = (w, h) => new OffscreenCanvas(w, h), U = Math.min(o.w, o.h) / 1080; S.forEach(s => { s._m = null; if (s.toon) s.toon.bg = null; }); let LA = null, LB = null; const tmp = mk(Math.max(8, W >> 3), Math.max(8, H >> 3)), gr = mk(256, 256), gx = gr.getContext('2d'), id = gx.createImageData(256, 256);
     for (let i = 0; i < id.data.length; i += 4) { const q = Math.random() * 255; id.data[i] = id.data[i + 1] = id.data[i + 2] = q; id.data[i + 3] = 255; } gx.putImageData(id, 0, 0);
-    const held = new Map(), e = { w: o.w, h: o.h, U, k: W / o.w, voice: t => (o.vlev ? o.vlev[clamp(Math.floor(t * 30), 0, o.vlev.length - 1)] : .25 + .7 * Math.abs(Math.sin(t * 13) * Math.sin(t * 5.3 + 1))), time: 0, total: o.dur, media: it => K.isClip(it.src) ? (held.get(it) || {}).bmp || null : inp.images[it.src] || null, level: t => o.levels ? o.levels[clamp(Math.floor(t * 30), 0, o.levels.length - 1)] : 0, beat: () => o.beatLen ? Math.exp(-((e.time % o.beatLen) / o.beatLen) * 5) : e.level(e.time) * .6 };
+    const held = new Map(), e = { w: o.w, h: o.h, U, k: W / o.w, voice: t => (o.vlev ? o.vlev[clamp(Math.floor(t * 30), 0, o.vlev.length - 1)] : .25 + .7 * Math.abs(Math.sin(t * 13) * Math.sin(t * 5.3 + 1))), time: 0, total: o.dur, media: it => K.isClip(it.src) ? (held.get(it) || {}).bmp || null : inp.images[it.src] || null, level: t => o.levels ? o.levels[clamp(Math.floor(t * 30), 0, o.levels.length - 1)] : 0, beat: () => o.beats ? (() => { let k = 0; while (k + 1 < o.beats.length && o.beats[k + 1] <= e.time) k++; return e.time < o.beats[0] ? 0 : Math.exp(-(e.time - o.beats[k]) * 9); })() : o.beatLen ? Math.exp(-((e.time % o.beatLen) / o.beatLen) * 5) : e.level(e.time) * .6 };
     e.custom = (c, sc, t) => { const g = [v.t, v.p, v.dur]; v.t = t; v.p = clamp(t / sc.dur); v.dur = sc.dur; try { sc.draw(c, t, v); } finally { [v.t, v.p, v.dur] = g; } };
     const at = t => { let i = S.length - 1; while (i > 0 && t < S[i].start) i--; const s = S[i], lt = t - s.start, tr = i && lt < s.trDur; return { s, lt, prev: tr ? S[i - 1] : null, p: tr ? lt / s.trDur : 1 }; };
     const paint = (L, s, t) => { const x = L.getContext('2d', { alpha: false }); if (x.reset) x.reset(); else L.width = W; x.scale(W / o.w, H / o.h); K.drawScene(x, e, s, t); };
@@ -220,8 +243,8 @@
     try {
       if (!self.VideoEncoder || !self.OffscreenCanvas) throw new Error('SEM_CODEC');
       const o = normalize();
-      const m = spec.music, inp = await new Promise(r => { go = r; post({ k: 'need', named: o.images, media: K.sources(spec, o.scenes), music: m && m.src ? String(m.src) : '', say: o.scenes.flatMap(speechOf).map(q => ({ key: q.key, who: q.who, fem: q.fem, age: q.age, emotion: q.emotion || '', orig: q.orig, text: q.text, pitch: q.pitch, rate: q.rate * (+spec.voiceRate || 1) })) }); });
-      schedule(o, inp.voice || []);
+      const m = spec.music, inp = await new Promise(r => { go = r; post({ k: 'need', named: o.images, media: K.sources(spec, o.scenes), music: m && m.src ? String(m.src) : '', narration: spec.narration && spec.narration.src ? String(spec.narration.src) : '', say: spec.narration && spec.narration.src ? [] : o.scenes.flatMap(speechOf).map(q => ({ key: q.key, who: q.who, fem: q.fem, age: q.age, emotion: q.emotion || '', orig: q.orig, text: q.text, pitch: q.pitch, rate: q.rate * (+spec.voiceRate || 1) })) }); });
+      schedule(o, inp.voice || [], inp);
       if (inp.font && self.FontFace) try { const f = new FontFace('Figtree', inp.font, { weight: '300 900' }); await f.load(); self.fonts.add(f); } catch (e) { /* usa a fonte do sistema */ }
       let pcm = null, ac = null;
       try { pcm = audioTrack(o, inp); } catch (e) { throw new SceneError('som: ' + e.message); }
