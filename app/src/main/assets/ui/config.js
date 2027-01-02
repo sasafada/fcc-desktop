@@ -5,6 +5,6 @@ window.APP = {
   repo: 'sasafada/sasa-ai', /* repositório PÚBLICO só com Releases, suporte e avisos de licença; o código do app fica em outro, fechado */
   pixChave: '7dcb2b52-d386-43ef-9ed3-80968778f716',
   pixNome: '',
-  instagram: 'sasakskk',      /* só o nome do perfil, sem @; vazio esconde */
+  instagram: 'ksasakk',      /* só o nome do perfil, sem @; vazio esconde */
   suporte: 'https://github.com/sasafada/sasa-ai/issues'
 };
