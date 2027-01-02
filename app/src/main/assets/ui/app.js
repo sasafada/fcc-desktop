@@ -319,10 +319,13 @@
     openSheet({ title: 'Criar em ' + KIND[to], html: '<p>Quer que a IA use o que vocês já conversaram aqui?</p>', actions: [{ label: 'Começar do zero', kind: 'primary', icon: 'plus', onClick: fresh }, { label: 'Levar esta conversa junto', icon: KIC[to], onClick: () => { S.conv = Object.assign({}, S.conv, { kind: to }); N.post({ a: 'kindMove', kind: to }); renderChatHeader(); then(); } }] });
   }
   let waitConv = null;
-  const BUILD_RX = /\b(cri[ae]r?|fa[cç]a|fazer|mont[ae]r?|desenvolv\w+|ger[ae]r?|program[ae]r?)\b[^.?!]{0,60}\b(sites?|jogos?|joguinhos?|games?|landing|loja (virtual|online)|p[aá]gina (web|de internet))(?![\wà-ú])/i;
+  const BUILD_RX = /\b(cri[ae]r?|fa[cç]a|fazer|mont[ae]r?|desenvolv\w+|ger[ae]r?|program[ae]r?)\b[^.?!]{0,60}\b(sites?|jogos?|joguinhos?|games?|landing|loja (virtual|online)|p[aá]gina (web|de internet)|mundos? (3d )?de blocos|minecraft)(?![\wà-ú])/i;
 
   /* cartão do que a IA criou: abrir, compartilhar, corrigir */
-  const Studio = window.Estudio({ $, $$, el, ic, esc, N, S: () => S, openSheet, closeSheet, toast, makeSheet, fieldIdea, segBox, gameSheet, go: n => go(n), kind: () => kindOf(), size: sizeFmt, copy: t => { N.post({ a: 'copy', text: t }); toast('Link copiado'); }, home: () => !msgs.length, lastApp: () => { for (const m of [...msgs].reverse()) { const b = (m.blocks || []).filter(x => x.kind === 'app').pop(); if (b) return b; } return null; } });
+  /* abre a conversa certa antes de pedir; se já está nela, segue direto */
+  let waitOpen = null; const abreConv = (id, f) => { if (S.conv.id === id) { go('chat'); f(); return; } waitOpen = { id, f }; N.post({ a: 'openConv', id }); go('chat'); };
+  const Trilha = window.Trilha({ $, $$, el, ic, esc, N, S: () => S, openSheet, closeSheet, toast, toBuild, send, abre: abreConv, setting, apk: (c, p) => Studio.apk(c, p) });
+  const Studio = window.Estudio({ trilha: () => Trilha, $, $$, el, ic, esc, N, S: () => S, openSheet, closeSheet, toast, makeSheet, fieldIdea, segBox, gameSheet, go: n => go(n), kind: () => kindOf(), size: sizeFmt, copy: t => { N.post({ a: 'copy', text: t }); toast('Link copiado'); }, home: () => !msgs.length, lastApp: () => { for (const m of [...msgs].reverse()) { const b = (m.blocks || []).filter(x => x.kind === 'app').pop(); if (b) return b; } return null; } });
   const Tour = window.Tour({ $, el, ic, esc, N, S: () => S, nome: (window.APP || {}).nome || 'Sasa AI', openSheet, connect: () => connectSheet(), linked: () => !!(cat && cat.providers && cat.providers.some(p => p.ready)), after: () => { renderChrome(); renderHelp(); } });
   const checks = {};   /* conversa+arquivo → { run, errs } */
   function appCard(b) {
@@ -332,6 +335,7 @@
     const btns = el('div', 'btns'), add = (t, cls, i, fn) => { const x = el('button', 'btn ' + cls, ic(i) + t); x.type = 'button'; x.addEventListener('click', fn); btns.appendChild(x); };
     add(jogo ? 'Jogar' : 'Abrir site', 'primary', 'play', () => N.post({ a: 'appOpen', conv, path: b.detail })); add('Criar APK', '', 'down2', () => Studio.apk(conv, b.detail)); add('Publicar', '', 'globe', () => Studio.publish(conv, b.detail, b.name, true));
     if (st.errs && st.errs.length && !st.run) add('Corrigir', '', 'bug', () => fixApp(b.detail, st.errs)); add('Compartilhar', '', 'share', () => { toast('Preparando o arquivo…'); N.post({ a: 'appShare', conv, path: b.detail }); });
+    const tr = Trilha.botao(conv, b); if (tr) { const x = el('button', 'btn tr-go', ic('spark') + tr.t); x.type = 'button'; x.addEventListener('click', tr.f); btns.appendChild(x); }
     c.appendChild(btns); return c;
   }
   function fixApp(path, errs, auto) { if (S.gen.running) { toast('Aguarde a resposta terminar.'); return; } if (kindOf() === 'chat') { S.conv = Object.assign({}, S.conv, { kind: 'code' }); N.post({ a: 'kindMove', kind: 'code' }); } send('Testei "' + path + '" e encontrei:\n- ' + errs.join('\n- ') + '\nDescubra a causa, corrija nos arquivos e confira o resto.', auto); }
@@ -562,7 +566,7 @@
   function send(textOverride, auto) {
     if (S.gen.running) return;
     if (!auto) { fixes = 0; Ditado.cancel(); }
-    const said = String(textOverride != null ? textOverride : $('#input').value), wants = BUILD_RX.test(said) && !/v[ií]deo|roteiro|ideias?\s+(de|para|pra)|\btextos?\b|\blistas?\b|\bresumo|\bnomes?\b/i.test(said), isGame = /\b(jogos?|joguinhos?|games?)\b/i.test(said);
+    const said = String(textOverride != null ? textOverride : $('#input').value), wants = BUILD_RX.test(said) && !/v[ií]deo|roteiro|ideias?\s+(de|para|pra)|\btextos?\b|\blistas?\b|\bresumo|\bnomes?\b/i.test(said), isGame = /\b(jogos?|joguinhos?|games?|minecraft|mundos? (3d )?de blocos)\b/i.test(said);
     if (!auto && !pending.length && textOverride == null && Studio.shortcut(said.trim())) { $('#input').value = ''; autosize(); return; }
     if (!auto && wants && (kindOf() === 'chat' || (kindOf() === 'code' && isGame && !msgs.length) || (kindOf() === 'game' && !isGame && !msgs.length))) { const files = pending.slice(); toBuild(isGame, () => { pending = files; if (textOverride == null) { $('#input').value = ''; autosize(); } send(said, true); }); return; }
     const ta = $('#input');
@@ -752,7 +756,7 @@
     if (APP.instagram) row('insta-ic', 'Falar no Instagram', '@' + APP.instagram, () => act('instagram')); if (APP.suporte) row('msgs', 'Falar com o suporte', 'Abre a página de suporte', () => N.post({ a: 'open', url: APP.suporte })); row('refresh', 'Reiniciar assistente', 'Resolve a maioria dos travamentos', () => act('restartServer')); box.appendChild(s);
   }
   /* ---------- Habilidades ---------- */
-  let skills = null; const SK = { 'criar-site': ['globe', 'Sites bonitos', 'Temas, ícones, ilustrações, sacola de pedidos e WhatsApp'], 'criar-jogo': ['game', 'Jogos 2D e 3D', 'Motor com toque, som, personagens, fases e recorde'], 'criar-video': ['film', 'Vídeos e desenhos animados', 'Personagens, cenários, vozes, legendas e efeitos'] };
+  let skills = null; const SK = { 'criar-site': ['globe', 'Sites bonitos', 'Temas, ícones, ilustrações, sacola de pedidos e WhatsApp'], 'criar-jogo': ['game', 'Jogos 2D e 3D', 'Motor com toque, som, personagens, fases e recorde'], 'criar-mundo': ['globe', 'Mundos de blocos', 'Mundo aberto em 3D com mineração, criaturas, construções e missões'], 'criar-video': ['film', 'Vídeos e desenhos animados', 'Personagens, cenários, vozes, legendas e efeitos'] };
   function renderSkills() {
     const box = $('#skills-body'); box.textContent = ''; const ad = el('button', 'btn primary block', ic('plus') + 'Adicionar habilidade ou plugin'); ad.type = 'button'; ad.addEventListener('click', addSheet); box.append(ad, el('p', 'lead', 'A IA usa a habilidade certa sozinha quando o pedido combina com ela. Você também pode mandar o arquivo ou o link no chat.')); if (!skills) return;
     const card = (list) => { const c = el('div', 'card'); list.forEach(k => { const d = SK[k.name] || [k.plugin ? 'plug' : 'puzzle', k.name, k.desc || (k.plugin ? 'Plugin' : 'Habilidade')], row = el('div', 'row skill', ic(d[0]) + '<button class="rt" type="button"><b>' + esc(d[1]) + '</b><small>' + esc(d[2]) + '</small></button>'), sw = el('input', 'sw'); sw.type = 'checkbox'; sw.checked = k.on; sw.setAttribute('aria-label', 'Usar ' + d[1]); sw.addEventListener('change', () => N.post({ a: 'skillToggle', name: (k.plugin ? 'plugin:' : '') + k.name, on: sw.checked })); $('.rt', row).addEventListener('click', () => { if (k.plugin) plugSheet(k); else if (k.own) skillSheet(k); else { sw.checked = !sw.checked; sw.dispatchEvent(new Event('change')); } }); row.appendChild(sw); c.appendChild(row); }); return c; };
@@ -912,7 +916,7 @@
       }
       if (prevFolder !== (S.conv.folder || {}).kind && view === 'projects') lsDir(fs.path);
     },
-    messages(convId, arr) { if (convId !== S.conv.id) return; msgs = arr || []; renderMsgs(true); if (waitConv && !msgs.length) { const f = waitConv; waitConv = null; f(); } },
+    messages(convId, arr) { if (convId !== S.conv.id) return; msgs = arr || []; renderMsgs(true); if (waitOpen) { const w = waitOpen; waitOpen = null; if (w.id === convId) w.f(); } if (waitConv && !msgs.length) { const f = waitConv; waitConv = null; f(); } },
     msg(convId, m) {
       if (convId !== S.conv.id) return;
       const i = msgs.findIndex(x => x.id === m.id);

@@ -343,7 +343,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
                     "--system-prompt-snapshot", "off", "--effort", level)
                 val past = msgsOf(c.id).flatMap { x -> x.blocks.filter { it.kind == "app" } }
                 val guide = Prompts.guides(prompt, chat, c.kind == "game", msgsOf(c.id).any { it.role == "assistant" && it.plainText().contains("```video") },
-                    past.any { it.label == "jogo" }, past.any { it.label == "site" }).joinToString("") { Skills.guide(ctx, it) }
+                    past.any { it.label == "jogo" }, past.any { it.label == "site" }, past.lastOrNull { it.label == "jogo" }?.status == "mundo").joinToString("") { Skills.guide(ctx, it) }
                 Skills.sync(ctx)
                 // Chat: instrução curta e poucas ferramentas = resposta mais rápida e nada é alterado nos arquivos
                 inner += Skills.pluginArgs(ctx)
@@ -398,7 +398,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
                         }
                         if (!chat) try {
                             val made = Obras.changed(ctx, ws, since)
-                            synchronized(am) { made.forEach { am.blocks.add(Block("app", name = it.title, label = if (it.game) "jogo" else "site", detail = it.path, status = "ok")) } }
+                            synchronized(am) { made.forEach { am.blocks.add(Block("app", name = it.title, label = if (it.game) "jogo" else "site", detail = it.path, status = if (it.world) "mundo" else "ok")) } }
                         } catch (e: Exception) { android.util.Log.w("fcc", "obras: ${e.message}") }
                         finishTurn(c, am, running, null)
                     }
@@ -644,7 +644,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
         ui.post(read); val convs = read.get()
         for ((id, list) in convs) for (m in list.asReversed()) for (b in synchronized(m) { m.blocks.toList() }) if (b.kind == "app" && b.label == "jogo" && seen.add("$id|${b.detail}")) {
             val f = workspaceFile(id, b.detail) ?: continue
-            out += mapOf("conv" to id, "path" to b.detail, "name" to b.name, "ts" to f.lastModified(), "emoji" to (proj(id, b.detail).s("emoji").ifEmpty { Apk.emoji(f.readText().take(200_000)) }))
+            out += mapOf("conv" to id, "path" to b.detail, "name" to b.name, "world" to (b.status == "mundo"), "ts" to f.lastModified(), "emoji" to (proj(id, b.detail).s("emoji").ifEmpty { Apk.emoji(f.readText().take(200_000)) }))
         }
         host.js("FCC.games(${MiniJson.stringify(out.sortedByDescending { it["ts"] as Long }.take(60))})")
     }
@@ -839,6 +839,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
             "mode" -> (value as? String)?.takeIf { it in setOf("auto", "bypassPermissions", "acceptEdits") }?.let { prefs.edit().putString("mode", it).apply() }
             "level" -> (value as? String)?.takeIf { it in Prompts.LEVELS }?.let { prefs.edit().putString("level", it).apply() }
             "botpos" -> (value as? String)?.takeIf { it.length < 300 }?.let { prefs.edit().putString("botpos", it).apply() }
+            "trilha" -> (value as? String)?.takeIf { it.length < 6000 }?.let { prefs.edit().putString("trilha", it).apply() }
             "mascot" -> prefs.edit().putBoolean("mascot", value == true).apply()
             "theme" -> (value as? String)?.takeIf { it in setOf("auto", "dark", "light") }?.let { prefs.edit().putString("theme", it).apply() }
         }
@@ -908,7 +909,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
             "notices" to notices, "github" to prefs.getString("gh_user", "").orEmpty(),
             "model" to model, "botpos" to prefs.getString("botpos", "{}"),
             "picked" to mapOf("chat" to prefs.getString("model_chat", "").orEmpty(), "code" to prefs.getString("model_code", "").orEmpty()),
-            "settings" to mapOf("level" to (prefs.getString("level", "high") ?: "high"), "mode" to (prefs.getString("mode", "auto") ?: "auto"), "theme" to (prefs.getString("theme", "auto") ?: "auto")),
+            "settings" to mapOf("level" to (prefs.getString("level", "high") ?: "high"), "mode" to (prefs.getString("mode", "auto") ?: "auto"), "theme" to (prefs.getString("theme", "auto") ?: "auto"), "trilha" to (prefs.getString("trilha", "") ?: "")),
             "mascot" to prefs.getBoolean("mascot", true),
         )
     }

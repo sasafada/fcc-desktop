@@ -165,6 +165,7 @@ object Apk {
     /** O personagem principal, se for um emoji, vira sugestão de ícone. */
     fun emoji(html: String): String = Regex("heroi\\s*:\\s*(?:\\{[^}]{0,80}?figura\\s*:\\s*)?[\"']([^\"'\\w\\s]{1,12})[\"']").find(html)?.groupValues?.get(1).orEmpty()
     fun landscape(html: String): Boolean {
+        if (Obras.isWorld(html)) return true
         val w = Regex("largura\\s*:\\s*(\\d{3,4})").find(html)?.groupValues?.get(1)?.toIntOrNull() ?: return false
         return w > (Regex("altura\\s*:\\s*(\\d{3,4})").find(html)?.groupValues?.get(1)?.toIntOrNull() ?: 640)
     }

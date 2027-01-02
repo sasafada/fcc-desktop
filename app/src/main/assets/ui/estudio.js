@@ -20,7 +20,7 @@ window.Estudio = function (H) {
       box.appendChild(el('h3', '', 'Meus jogos')); const l = el('div', 'g-mine');
       games.slice(0, 12).forEach(g => { const b = el('button', 'g-card', '<span class="g-ic">' + (g.emoji ? esc(g.emoji) : ic('game')) + '</span><b>' + esc(g.name) + '</b>'); b.type = 'button'; b.addEventListener('click', () => gameMenu(g)); l.appendChild(b); }); box.appendChild(l);
     }
-    box.appendChild(el('h3', '', 'Comece por um modelo')); const grid = el('div', 'g-grid'), tile = (img, t, fn) => { const b = el('button', 'g-tile', img + '<b>' + esc(t) + '</b>'); b.type = 'button'; b.addEventListener('click', fn); grid.appendChild(b); };
+    box.appendChild(H.trilha().cartao()); box.appendChild(el('h3', '', 'Comece por um modelo')); const grid = el('div', 'g-grid'), tile = (img, t, fn) => { const b = el('button', 'g-tile', img + '<b>' + esc(t) + '</b>'); b.type = 'button'; b.addEventListener('click', fn); grid.appendChild(b); };
     tile('<span class="g-new">' + ic('plus') + '</span>', 'Do zero', H.gameSheet);
     BASES.forEach(([id, t, x, ph]) => tile('<img src="jogos/' + id + '.webp" alt="" width="108" height="108" decoding="async">', t, () => baseSheet(id, t, x, ph))); box.appendChild(grid);
   }
@@ -30,6 +30,7 @@ window.Estudio = function (H) {
       (idea, g) => 'Crie um jogo ' + x + ', com dificuldade ' + g('d') + ', usando o modelo "' + id + '". Tema: ' + idea);
   }
   function gameMenu(g) {
+    if (g.world) { H.trilha().trilha(g); return; }
     openSheet({ title: g.name, actions: [
       { label: 'Jogar', kind: 'primary', icon: 'play', onClick: () => N.post({ a: 'appOpen', conv: g.conv, path: g.path }) },
       { label: 'Continuar criando', icon: 'edit', onClick: () => { N.post({ a: 'openConv', id: g.conv }); H.go('chat'); } },
@@ -119,5 +120,5 @@ window.Estudio = function (H) {
     if (b && /\b(publi(ca|que|car)|coloca|bota|p[oõ]e)\b.{0,24}\b(na internet|no ar|online)\b|^publi(ca|que|car)( (o|esse|este) (jogo|site))?[.!]?$/i.test(text)) { publish(c, b.detail, b.name, true); return true; }
     return false;
   }
-  return { renderHome, load: () => N.post({ a: 'games' }), games(l) { games = l; if (H.home()) renderHome(); }, apk, apkInfo, apkDone, publish, ghInfo, ghConnected, ghStep, ghDone, account, shortcut, bases: BASES.map(b => b[0]) };
+  return { renderHome, load: () => N.post({ a: 'games' }), games(l) { games = l; H.trilha().jogos(l); if (H.home()) renderHome(); }, apk, apkInfo, apkDone, publish, ghInfo, ghConnected, ghStep, ghDone, account, shortcut, bases: BASES.map(b => b[0]) };
 };

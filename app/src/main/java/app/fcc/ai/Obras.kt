@@ -8,14 +8,17 @@ import java.util.zip.ZipOutputStream
 /** Sites e jogos criados pela IA: descobre o que abrir, completa os kits e empacota para compartilhar. */
 object Obras {
     private val KITS = mapOf(
-        "jogo-kit.js" to "criar-jogo", "jogo-moldes.js" to "criar-jogo", "jogo3d-kit.js" to "criar-jogo", "three.min.js" to "criar-jogo",
+        "jogo-kit.js" to "criar-jogo", "jogo-moldes.js" to "criar-jogo", "jogo3d-kit.js" to "criar-jogo", "three.min.js" to "criar-jogo", "mundo-kit.js" to "criar-mundo",
         "site-kit.css" to "criar-site", "site-kit.js" to "criar-site")
-    private val REF = Regex("(?:src|href)\\s*=\\s*[\"']([^\"'?#:]*?(jogo-kit\\.js|jogo-moldes\\.js|jogo3d-kit\\.js|three\\.min\\.js|site-kit\\.css|site-kit\\.js))(?:[?#][^\"']*)?[\"']", RegexOption.IGNORE_CASE)
+    private val REF = Regex("(?:src|href)\\s*=\\s*[\"']([^\"'?#:]*?(jogo-kit\\.js|jogo-moldes\\.js|jogo3d-kit\\.js|mundo-kit\\.js|three\\.min\\.js|site-kit\\.css|site-kit\\.js))(?:[?#][^\"']*)?[\"']", RegexOption.IGNORE_CASE)
     /** Tamanho dos kits de versões antigas: em criações já feitas, eles são trocados pelos corrigidos. */
     private val OLD = mapOf("jogo-kit.js" to setOf(38851L), "jogo3d-kit.js" to setOf(6958L))
     private val SKIP = setOf("node_modules", "anexos", "videos", "vendor", "build", "dist-types")
 
-    class Obra(val path: String, val title: String, val game: Boolean)
+    class Obra(val path: String, val title: String, val game: Boolean, val world: Boolean = false)
+
+    /** Mundo de blocos feito com o mundo-kit. */
+    fun isWorld(html: String) = html.contains("mundo-kit.js")
 
     private fun inside(base: File, f: File) = f.canonicalFile.path.startsWith(base.canonicalFile.path + File.separator)
 
@@ -37,7 +40,7 @@ object Obras {
         if (Regex("src=[\"']/?(\\./)?src/[^\"']+\\.(jsx?|tsx?|vue)|%PUBLIC_URL%").containsMatchIn(html)) return null   // projeto que precisa ser compilado
         fillKits(ctx, base, f)
         val title = Regex("<title[^>]*>([^<]*)</title>", RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1)?.trim()?.replace("&amp;", "&").orEmpty()
-        return Obra(f.relativeTo(base).path, title.ifEmpty { f.nameWithoutExtension }.take(70), html.contains("jogo-kit") || html.contains("<canvas"))
+        return Obra(f.relativeTo(base).path, title.ifEmpty { f.nameWithoutExtension }.take(70), html.contains("jogo-kit") || isWorld(html) || html.contains("<canvas"), isWorld(html))
     }
 
     /** A IA só cita os kits; aqui os arquivos entram na pasta, para o projeto funcionar em qualquer lugar. */
