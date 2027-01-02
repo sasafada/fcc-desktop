@@ -47,11 +47,11 @@ object Obras {
             val dst = File(p.parentFile, m.groupValues[1]).canonicalFile
             if (!inside(base, dst) || (dst.length() > 0 && dst.length() !in OLD[name].orEmpty())) continue
             dst.parentFile?.mkdirs(); copy(ctx, "skills/$skill/$name", dst)
-            if (name == "site-kit.css") ctx.assets.list("skills/criar-site/fontes").orEmpty().forEach { copy(ctx, "skills/criar-site/fontes/$it", File(dst.parentFile, "fontes/$it")) }
+            if (name == "site-kit.css") Cofre.list(ctx, "skills/criar-site/fontes").forEach { copy(ctx, "skills/criar-site/fontes/$it", File(dst.parentFile, "fontes/$it")) }
         }
     }
 
-    private fun copy(ctx: Context, asset: String, dst: File) { dst.parentFile?.mkdirs(); ctx.assets.open(asset).use { i -> dst.outputStream().use { o -> i.copyTo(o) } } }
+    private fun copy(ctx: Context, asset: String, dst: File) { dst.parentFile?.mkdirs(); Cofre.open(ctx, asset).use { i -> dst.outputStream().use { o -> i.copyTo(o) } } }
 
     /** Uma página: vira um único .html que abre em qualquer navegador. Várias páginas ou projeto com módulos: .zip. */
     fun pack(ctx: Context, page: File, title: String): File {

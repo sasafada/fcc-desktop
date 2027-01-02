@@ -32,7 +32,7 @@ object Skills {
     private fun off(ctx: Context): Set<String> = prefs(ctx).getStringSet("skills_off", emptySet()).orEmpty()
     fun isOn(ctx: Context, name: String) = name !in off(ctx)
 
-    private fun asset(ctx: Context, name: String) = ctx.assets.open("skills/$name/SKILL.md").bufferedReader().use { it.readText() }
+    private fun asset(ctx: Context, name: String) = Cofre.open(ctx, "skills/$name/SKILL.md").bufferedReader().use { it.readText() }
 
     /** Separa o cabeçalho (name, description) do texto. */
     internal fun split(md: String): Triple<String, String, String> {

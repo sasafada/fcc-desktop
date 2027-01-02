@@ -671,7 +671,7 @@ class ChatController(private val ctx: Context, private val host: Host) {
             val out = File(File(ctx.cacheDir, "obras").apply { deleteRecursively(); mkdirs() }, Skills.slug(name).ifEmpty { "app" } + ".apk")
             val icon = if (m.s("legacy").isEmpty()) null else Apk.Icon(b64("legacy"), b64("back"), b64("front"))
             val side = when (m.s("side")) { "deitada" -> 6; "livre" -> -1; else -> 1 }
-            ctx.assets.open("apk/molde.apk").use { Apk.build(it, files.asSequence(), Apk.Info(pkg, name, code, side, o.game, f.name, icon), ctx.filesDir, out) }
+            Cofre.open(ctx, "apk/molde.apk").use { Apk.build(it, files.asSequence(), Apk.Info(pkg, name, code, side, o.game, f.name, icon), ctx.filesDir, out) }
             remember(conv, path, mapOf("pkg" to pkg, "code" to code, "name" to name, "emoji" to m.s("emoji"), "color" to m.s("color"))); lastApk = out
             mapOf("name" to name, "size" to out.length(), "version" to "1.$code")
         } catch (e: Throwable) { android.util.Log.w("fcc", "apk", e); mapOf("error" to "Não consegui criar o APK: ${e.message ?: e.javaClass.simpleName}") }

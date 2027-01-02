@@ -67,6 +67,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         private const val DONE_ID = 1002
         private const val UI_URL = "https://appassets.androidplatform.net/assets/ui/index.html"
         private val TEXT_TYPES = mapOf("html" to "text/html", "htm" to "text/html", "css" to "text/css", "js" to "text/javascript", "mjs" to "text/javascript", "json" to "application/json", "svg" to "image/svg+xml", "txt" to "text/plain")
+        private val UI_TYPES = mapOf("webp" to "image/webp", "png" to "image/png", "jpg" to "image/jpeg", "woff2" to "font/woff2", "ttf" to "font/ttf", "wasm" to "application/wasm", "md" to "text/plain")
         private const val UI_HOST = "appassets.androidplatform.net"
     }
 
@@ -76,6 +77,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
     private lateinit var frame: FrameLayout
     private lateinit var web: WebView
     private lateinit var controller: ChatController
+    private var fake = false         // cópia assinada por outra pessoa
     private var pickingFor: String? = null
     private var installer: android.content.BroadcastReceiver? = null
     private var savingVideo: Pair<java.io.File, Boolean>? = null
@@ -96,7 +98,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
     private var obraOverlay: LinearLayout? = null
     private var obraWeb: WebView? = null
     private var obraAt = "" to ""
-    private val fiscal: String by lazy { assets.open("obra/teste.js").bufferedReader().use { it.readText() } }
+    private val fiscal: String by lazy { Cofre.open(this, "obra/teste.js").bufferedReader().use { it.readText() } }
     private val popups = mutableListOf<WebView>()
     private var lastExternalUrl = ""
     private var lastExternalAt = 0L
@@ -115,14 +117,25 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         fontPx = dp(13)
         frame = FrameLayout(this).apply { fitsSystemWindows = true; setBackgroundColor(Color.parseColor("#0A0B0F")) }
         setContentView(frame)
+        try { Cofre.load(this) } catch (_: Cofre.Alterado) { warnFake(); return }
         controller = ChatController(this, this)
         setupWeb()
         try { startForegroundService(Intent(this, KeepAliveService::class.java)) } catch (_: Exception) {}
         if (Rootfs.isReady(this)) controller.start() else beginExtraction()
     }
 
+    /** Cópia modificada e assinada por outra pessoa: não abre, e mostra onde baixar a original. */
+    private fun warnFake() {
+        fake = true
+        android.app.AlertDialog.Builder(this).setCancelable(false).setTitle("Cópia alterada")
+            .setMessage("Este aplicativo foi modificado por outra pessoa e pode não ser seguro. Desinstale e baixe o Sasa AI original.")
+            .setPositiveButton("Baixar o original") { _, _ -> try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/sasafada/sasa-ai/releases/latest"))) } catch (_: Exception) {}; finish() }
+            .setNegativeButton("Sair") { _, _ -> finish() }.show()
+    }
+
     override fun onResume() {
         super.onResume()
+        if (fake) return
         adminWeb?.onResume(); obraWeb?.onResume()
         getSystemService(android.app.NotificationManager::class.java).cancel(DONE_ID)
         controller.onForeground()
@@ -131,9 +144,10 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
 
     override fun onPause() { adminWeb?.onPause(); obraWeb?.onPause(); super.onPause() }
 
-    override fun onStop() { listen(false, false); controller.onBackground(); super.onStop() }
+    override fun onStop() { if (fake) { super.onStop(); return }; listen(false, false); controller.onBackground(); super.onStop() }
 
     override fun onDestroy() {
+        if (fake) { super.onDestroy(); return }
         popups.forEach { try { it.destroy() } catch (_: Exception) {} }
         popups.clear()
         installer?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
@@ -205,7 +219,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
 
     private fun setupWeb() {
         val loader = WebViewAssetLoader.Builder()
-            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .addPathHandler("/assets/", object : WebViewAssetLoader.PathHandler { override fun handle(path: String) = uiFile(path) })
             .build()
         web = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#0A0B0F"))
@@ -231,6 +245,13 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         frame.addView(web, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         web.loadUrl(UI_URL)
     }
+
+    /** Arquivos da interface, que vêm do cofre (ver Cofre.kt). */
+    private fun uiFile(path: String): WebResourceResponse = try {
+        val ext = path.substringAfterLast('.', "").lowercase()
+        val type = TEXT_TYPES[ext] ?: UI_TYPES[ext] ?: "application/octet-stream"
+        WebResourceResponse(type, if (ext in TEXT_TYPES) "utf-8" else null, Cofre.open(this, path))
+    } catch (_: java.io.IOException) { WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), "".byteInputStream()) }
 
     /** Entrega à interface um arquivo da pasta da conversa: /ws/{conversa}/{caminho}. */
     private fun workspaceResponse(u: Uri): WebResourceResponse {
@@ -504,6 +525,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
         val now = System.currentTimeMillis()
         if (uri.toString() == lastExternalUrl && now - lastExternalAt < 3000) return
         lastExternalUrl = uri.toString(); lastExternalAt = now
+        // perfil do Instagram: abre no aplicativo dele quando existe
+        if (uri.host?.endsWith("instagram.com") == true) try { startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return } catch (_: Exception) {}
         try { CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(this, uri) }
         catch (_: Exception) {
             try { startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -746,7 +769,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Root
 
     /** Aparência e português do painel (assets/admin). Só altera a página exibida, não o servidor. */
     private val adminSkin: String by lazy {
-        fun read(n: String) = assets.open("admin/$n").bufferedReader().use { it.readText() }
+        fun read(n: String) = Cofre.open(this, "admin/$n").bufferedReader().use { it.readText() }
         "window.__skinCss=${MiniJson.stringify(read("skin.css"))};${read("skin.js")}"
     }
 

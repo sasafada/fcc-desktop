@@ -1,11 +1,28 @@
 name: Build APK
 on:
   workflow_dispatch:
+    inputs:
+      acao:
+        description: O que fazer
+        type: choice
+        default: Criar APK para testar
+        options:
+          - Criar APK para testar
+          - Publicar o último APK testado
+      novidades:
+        description: Novidades desta versão (só ao publicar)
+        type: string
+        default: ''
   push:
     branches: [main]
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   apk:
+    if: inputs.acao != 'Publicar o último APK testado'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -58,6 +75,16 @@ jobs:
           test -s fcc.p12
           chmod 600 fcc.p12
 
+      # Interface, habilidades e kits vão cifrados; a chave sai do certificado de assinatura.
+      - name: Proteger os arquivos do app
+        env:
+          FCC_STORE_PASSWORD: ${{ secrets.FCC_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          keytool -exportcert -alias fcc -keystore fcc.p12 -storetype PKCS12 -storepass:env FCC_STORE_PASSWORD -file "$RUNNER_TEMP/cert.der"
+          npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/t" terser@5.51.4
+          TERSER="$RUNNER_TEMP/t/node_modules/terser" node scripts/proteger.js "$RUNNER_TEMP/cert.der"
+
       - name: Compilar APK
         env:
           FCC_STORE_PASSWORD: ${{ secrets.FCC_STORE_PASSWORD }}
@@ -68,9 +95,49 @@ jobs:
           test -n "$FCC_KEY_PASSWORD"
           gradle --no-daemon assembleRelease
 
+      - name: Conferir o APK pronto
+        run: |
+          set -euo pipefail
+          A=$(ls app/build/outputs/apk/release/*.apk)
+          "$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner" verify "$A"
+          unzip -l "$A" > "$RUNNER_TEMP/lista.txt"
+          grep -q 'assets/sasa.bin' "$RUNNER_TEMP/lista.txt"
+          grep -q 'assets/rootfs.tar.gz' "$RUNNER_TEMP/lista.txt"
+          if grep -qE 'assets/(ui|skills|admin|obra|apk)/' "$RUNNER_TEMP/lista.txt"; then echo "Sobrou arquivo sem proteção"; exit 1; fi
+
       - uses: actions/upload-artifact@v4
         with:
           name: fcc-ai-apk
           path: app/build/outputs/apk/release/*.apk
           compression-level: 0
           retention-days: 2
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mapa-do-codigo   # traduz os nomes embaralhados quando for preciso investigar um erro
+          path: app/build/outputs/mapping/release/mapping.txt
+          retention-days: 30
+
+  publicar:
+    if: inputs.acao == 'Publicar o último APK testado'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Publicar em sasafada/sasa-ai
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLICAR_TOKEN: ${{ secrets.PUBLICAR_TOKEN }}
+          NOVIDADES: ${{ inputs.novidades }}
+          RAMO: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PUBLICAR_TOKEN" ]; then echo "::error::Falta o segredo PUBLICAR_TOKEN (Settings, Secrets and variables, Actions)."; exit 1; fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=fcc-ai-apk&per_page=50" > a.json
+          RUN=$(jq -r --arg r "$RAMO" '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == $r)] | sort_by(.created_at) | last | .workflow_run.id // empty' a.json)
+          if [ -z "$RUN" ]; then echo "::error::Não há APK guardado. Rode antes com Criar APK para testar (ele fica guardado por 2 dias)."; exit 1; fi
+          V="1.0.$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq .run_number)"
+          gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --name fcc-ai-apk --dir apk
+          mv "$(find apk -name '*.apk' | head -1)" sasa-ai.apk
+          sha256sum sasa-ai.apk | tee sasa-ai.apk.sha256
+          printf '%s\n\nPara instalar: baixe o sasa-ai.apk, abra e permita a instalação.\n' "${NOVIDADES:-Nova versão do Sasa AI.}" > notas.md
+          GH_TOKEN="$PUBLICAR_TOKEN" gh release create "v$V" sasa-ai.apk sasa-ai.apk.sha256 --repo sasafada/sasa-ai --title "Sasa AI $V" --notes-file notas.md --latest
+          echo "Publicado: https://github.com/sasafada/sasa-ai/releases/tag/v$V" >> "$GITHUB_STEP_SUMMARY"

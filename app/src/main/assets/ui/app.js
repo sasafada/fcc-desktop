@@ -749,7 +749,7 @@
     row('play', 'Ver a introdução de novo', 'Como usar, permissões e chave da IA', () => Tour.replay()); row('file', 'Termos de uso', 'O que você aceitou ao começar', () => Tour.terms()); box.appendChild(el('h3', '', 'Começar')); box.appendChild(s);
     box.appendChild(el('h3', '', 'Algo deu errado?')); s = el('div', 'card');
     row('copy', 'Copiar dados do problema', 'Versão, modelo e estado. Não inclui conversas nem chaves', () => { N.post({ a: 'copy', text: NOME + ' v' + S.version + '\nChat: ' + (picked('chat') || '-') + '\nCode: ' + (picked('code') || '-') + '\nAssistente: ' + S.server.state + (S.server.msg ? ' (' + S.server.msg + ')' : '') + '\n' + ((/Android [^;)]+|Chrome\/\d+/g[Symbol.match](navigator.userAgent) || []).join(' · ')) }); toast('Copiado. Cole na mensagem para o suporte.'); });
-    if (APP.suporte) row('msgs', 'Falar com o suporte', 'Abre a página de suporte', () => N.post({ a: 'open', url: APP.suporte })); row('refresh', 'Reiniciar assistente', 'Resolve a maioria dos travamentos', () => act('restartServer')); box.appendChild(s);
+    if (APP.instagram) row('insta-ic', 'Falar no Instagram', '@' + APP.instagram, () => act('instagram')); if (APP.suporte) row('msgs', 'Falar com o suporte', 'Abre a página de suporte', () => N.post({ a: 'open', url: APP.suporte })); row('refresh', 'Reiniciar assistente', 'Resolve a maioria dos travamentos', () => act('restartServer')); box.appendChild(s);
   }
   /* ---------- Habilidades ---------- */
   let skills = null; const SK = { 'criar-site': ['globe', 'Sites bonitos', 'Temas, ícones, ilustrações, sacola de pedidos e WhatsApp'], 'criar-jogo': ['game', 'Jogos 2D e 3D', 'Motor com toque, som, personagens, fases e recorde'], 'criar-video': ['film', 'Vídeos e desenhos animados', 'Personagens, cenários, vozes, legendas e efeitos'] };
@@ -810,7 +810,7 @@
     openSheet({ title: 'Versão ' + upd.version, html: (upd.notes ? '<p style="white-space:pre-line">' + esc(upd.notes) + '</p>' : '<p>Há uma versão nova do app.</p>') + '<p class="fine">Baixe e instale por cima. Suas conversas e chaves continuam aqui: não desinstale a versão atual.</p>', actions: [{ label: 'Baixar', kind: 'primary', icon: 'down2', onClick: () => N.post({ a: 'open', url: upd.url }) }, { label: 'Agora não' }] });
   }
   $$('[data-nome]').forEach(e => { e.textContent = NOME; }); document.title = NOME;
-  $('#doar').hidden = !APP.pixChave;
+  $('#doar').hidden = !APP.pixChave; $('#insta').hidden = $('#insta-menu').hidden = !APP.instagram; $('#insta small').textContent = '@' + APP.instagram;
   $('#sw-mascot').addEventListener('change', e => { S.mascot = e.target.checked; N.post({ a: 'setting', key: 'mascot', value: S.mascot }); renderChrome(); });
   $('#mode-chip').addEventListener('click', () => modelSheet());
   $('#chat-folder').addEventListener('click', () => { if (!S.conv.folder || S.conv.folder.kind === 'none') askFolder(); else go('projects'); });
@@ -834,7 +834,7 @@
       case 'update': updateSheet(); break;
       case 'addPack': go('skills'); addSheet(); break;
       case 'donate': go('donate'); break;
-      case 'voice': voiceSheet(); break; case 'github': Studio.account(); break;
+      case 'voice': voiceSheet(); break; case 'instagram': N.post({ a: 'open', url: 'https://www.instagram.com/' + APP.instagram }); break; case 'github': Studio.account(); break;
       case 'providers': connectSheet(); break;
       case 'modelChat': modelSheet('chat'); break; case 'modelCode': modelSheet('code'); break;
       case 'panel': N.post({ a: 'admin' }); break;
